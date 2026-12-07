@@ -1,14 +1,16 @@
-"""Routing computation and user-saved route endpoints."""
+"""Routing computation, Phase 4 predictive monitoring proxy, and user-saved route endpoints."""
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, Response, status
 
-from app.api.v1.auth import get_cache_manager, get_current_user
+from app.api.v1.auth import get_cache_manager, get_current_user, require_roles
 from app.clients.redis_client import CacheManager
 from app.clients.routing.base import RoutingProviderProtocol
 from app.clients.routing.osrm_adapter import osrm_routing_adapter
-from app.db.models.user import User
+from app.clients.smart_routing_client import SmartRoutingClient, smart_routing_client
+from app.db.models.user import User, UserRole
 from app.db.session import get_db_session
 from app.repositories.route_repo import (
     SavedRouteRepositoryProtocol,
@@ -23,10 +25,15 @@ from app.schemas.routing import (
 from app.services.routing_service import RoutingService
 
 router = APIRouter(prefix="/routing", tags=["routing"])
+require_admin = require_roles(UserRole.ADMIN.value)
 
 
 def get_routing_provider() -> RoutingProviderProtocol:
     return osrm_routing_adapter
+
+
+def get_smart_routing_client() -> SmartRoutingClient:
+    return smart_routing_client
 
 
 def get_saved_route_repo(
@@ -39,11 +46,13 @@ def get_routing_service(
     provider: RoutingProviderProtocol = Depends(get_routing_provider),
     cache: CacheManager = Depends(get_cache_manager),
     route_repo: SavedRouteRepositoryProtocol = Depends(get_saved_route_repo),
+    smart_client: SmartRoutingClient = Depends(get_smart_routing_client),
 ) -> RoutingService:
     return RoutingService(
         primary_provider=provider,
         cache=cache,
         route_repo=route_repo,
+        smart_client=smart_client,
     )
 
 
@@ -54,8 +63,27 @@ async def compute_route(
     service: RoutingService = Depends(get_routing_service),
 ) -> RouteComputeResponse:
     result = await service.compute_route(payload)
-    response.headers["Cache-Control"] = "no-store" if result.is_mock else "public, max-age=60"
+    no_cache = (
+        result.is_mock
+        or result.fallback_used
+        or (result.prediction_trace is not None and result.prediction_trace.is_synthetic_data)
+    )
+    response.headers["Cache-Control"] = "no-store" if no_cache else "public, max-age=60"
     return result
+
+
+@router.get("/ml-status")
+async def get_smart_routing_ml_status(
+    response: Response,
+    _admin: User = Depends(require_admin),
+    smart_client: SmartRoutingClient = Depends(get_smart_routing_client),
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "private, no-store"
+    metrics = await smart_client.fetch_ml_metrics()
+    return {
+        "circuit_breaker_state": smart_client.breaker.state.value,
+        "ml_routing": metrics,
+    }
 
 
 @router.get("/saved", response_model=list[SavedRouteResponse])

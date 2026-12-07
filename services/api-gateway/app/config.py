@@ -85,6 +85,10 @@ class Settings(BaseSettings):
     vision_max_image_bytes: int = 15 * 1024 * 1024  # 15 MiB
     vision_rate_limit_per_minute: int = 60
 
+    # Phase 4 Predictive Smart Routing Service (Decoupled ML Microservice)
+    ml_routing_url: str = "http://localhost:8002"
+    ml_routing_timeout_seconds: float = 4.0
+
     # Circuit Breaker Thresholds
     circuit_breaker_failure_threshold: int = 3
     circuit_breaker_recovery_seconds: float = 30.0

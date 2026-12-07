@@ -46,7 +46,48 @@ class OSRMRoutingAdapter:
         if self._owns_client:
             await self._client.aclose()
 
-    async def compute_route(self, req: RouteComputeRequest) -> RouteComputeResponse:
+    def _parse_candidate(
+        self,
+        chosen: dict[str, Any],
+        req: RouteComputeRequest,
+    ) -> RouteComputeResponse:
+        steps: list[RouteStep] = []
+        for leg in chosen.get("legs", []):
+            for st in leg.get("steps", []):
+                maneuver = st.get("maneuver", {})
+                m_type = maneuver.get("type", "proceed")
+                modifier = maneuver.get("modifier")
+                road_name = st.get("name") or "unnamed road"
+                action = f"{m_type} {modifier}".strip() if modifier else str(m_type)
+                steps.append(
+                    RouteStep(
+                        instruction=f"{action.capitalize()} onto {road_name}",
+                        distance_meters=round(float(st.get("distance", 0.0)), 2),
+                        duration_seconds=round(float(st.get("duration", 0.0)), 2),
+                    )
+                )
+
+        geom_raw = chosen.get("geometry") or {}
+        return RouteComputeResponse(
+            profile=req.profile,
+            objective=req.objective,
+            origin=req.origin,
+            destination=req.destination,
+            waypoints=req.waypoints,
+            geometry=GeoJSONLineString.model_validate(geom_raw),
+            distance_meters=round(float(chosen.get("distance", 0.0)), 2),
+            duration_seconds=round(float(chosen.get("duration", 0.0)), 2),
+            steps=steps,
+            provider=self.provider_name,
+            is_mock=False,
+            warning=None,
+            cached=False,
+        )
+
+    async def compute_candidate_routes(
+        self,
+        req: RouteComputeRequest,
+    ) -> list[RouteComputeResponse]:
         if haversine_meters(req.origin, req.destination) < 1.0 and not req.waypoints:
             raise ValidationAppError(
                 "Origin and destination must be distinct locations at least 1 meter apart."
@@ -83,40 +124,12 @@ class OSRMRoutingAdapter:
             raise ValidationAppError("OSRM returned no candidate routes for the given waypoints.")
 
         sort_key = "distance" if req.objective == "shortest" else "duration"
-        chosen = min(candidates, key=lambda r: float(r.get(sort_key, float("inf"))))
+        ordered_raw = sorted(candidates, key=lambda r: float(r.get(sort_key, float("inf"))))
+        return [self._parse_candidate(cand, req) for cand in ordered_raw]
 
-        steps: list[RouteStep] = []
-        for leg in chosen.get("legs", []):
-            for st in leg.get("steps", []):
-                maneuver = st.get("maneuver", {})
-                m_type = maneuver.get("type", "proceed")
-                modifier = maneuver.get("modifier")
-                road_name = st.get("name") or "unnamed road"
-                action = f"{m_type} {modifier}".strip() if modifier else str(m_type)
-                steps.append(
-                    RouteStep(
-                        instruction=f"{action.capitalize()} onto {road_name}",
-                        distance_meters=round(float(st.get("distance", 0.0)), 2),
-                        duration_seconds=round(float(st.get("duration", 0.0)), 2),
-                    )
-                )
-
-        geom_raw = chosen.get("geometry") or {}
-        return RouteComputeResponse(
-            profile=req.profile,
-            objective=req.objective,
-            origin=req.origin,
-            destination=req.destination,
-            waypoints=req.waypoints,
-            geometry=GeoJSONLineString.model_validate(geom_raw),
-            distance_meters=round(float(chosen.get("distance", 0.0)), 2),
-            duration_seconds=round(float(chosen.get("duration", 0.0)), 2),
-            steps=steps,
-            provider=self.provider_name,
-            is_mock=False,
-            warning=None,
-            cached=False,
-        )
+    async def compute_route(self, req: RouteComputeRequest) -> RouteComputeResponse:
+        parsed = await self.compute_candidate_routes(req)
+        return parsed[0]
 
 
 osrm_routing_adapter = OSRMRoutingAdapter()

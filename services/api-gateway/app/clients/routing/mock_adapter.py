@@ -85,3 +85,26 @@ class DevMockRoutingAdapter:
             warning=MOCK_WARNING_MESSAGE,
             cached=False,
         )
+
+    async def compute_candidate_routes(
+        self,
+        req: RouteComputeRequest,
+    ) -> list[RouteComputeResponse]:
+        primary = await self.compute_route(req)
+        mid_lon = (req.origin.lon + req.destination.lon) / 2.0 + 0.0045
+        mid_lat = (req.origin.lat + req.destination.lat) / 2.0 - 0.0045
+        alt_coords = [
+            [req.origin.lon, req.origin.lat],
+            [round(mid_lon, 6), round(mid_lat, 6)],
+            [req.destination.lon, req.destination.lat],
+        ]
+        alt_dist = round(primary.distance_meters * 1.14, 2)
+        alt_dur = round(primary.duration_seconds * 1.14, 2)
+        alternate = primary.model_copy(
+            update={
+                "geometry": GeoJSONLineString(type="LineString", coordinates=alt_coords),
+                "distance_meters": alt_dist,
+                "duration_seconds": alt_dur,
+            }
+        )
+        return [primary, alternate]

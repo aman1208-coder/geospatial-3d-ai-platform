@@ -2,7 +2,11 @@ export type UserRole = "viewer" | "editor" | "admin";
 export type FeatureVisibility = "public" | "private";
 export type GeomType = "Point" | "LineString" | "Polygon";
 export type TravelProfile = "driving" | "walking" | "cycling";
-export type RouteObjective = "fastest" | "shortest";
+export type RouteObjective =
+  | "fastest"
+  | "shortest"
+  | "lowest_predicted_eta"
+  | "balanced_eta_risk";
 
 export interface CoordinatePoint {
   lon: number;
@@ -89,12 +93,25 @@ export interface RouteStep {
   duration_seconds: number;
 }
 
+export interface SmartPredictionTrace {
+  bundle_version: string;
+  is_synthetic_data: boolean;
+  horizon_minutes: number;
+  risk_weight_applied: number;
+  mean_eta_multiplier: number;
+  mean_hazard_risk: number;
+  coverage_ratio: number;
+  matched_segments: string[];
+  max_prediction_age_seconds: number;
+}
+
 export interface RouteComputeRequest {
   origin: CoordinatePoint;
   destination: CoordinatePoint;
   waypoints?: CoordinatePoint[];
   profile: TravelProfile;
   objective: RouteObjective;
+  risk_weight?: number;
 }
 
 export interface RouteComputeResponse {
@@ -109,6 +126,12 @@ export interface RouteComputeResponse {
   };
   distance_meters: number;
   duration_seconds: number;
+  baseline_duration_seconds?: number | null;
+  predicted_duration_seconds?: number | null;
+  weighted_objective_cost?: number | null;
+  fallback_used?: boolean;
+  fallback_reason?: string | null;
+  prediction_trace?: SmartPredictionTrace | null;
   steps: RouteStep[];
   provider: string;
   is_mock: boolean;

@@ -46,6 +46,11 @@ jobs:
       - name: Run unit tests
         run: pytest -q
 
+      - name: Run Phase 4 Model CI/CD Promotion Gate (ml-routing only)
+        if: matrix.service == 'ml-routing'
+        run: |
+          python -m routing.cli train-evaluate --synthetic-days 4 --registry-dir /tmp/ci-ml-registry
+
   phase1-gateway-integration:
     name: Phase 1 Live PostGIS + ES + Redis Integration
     runs-on: ubuntu-latest

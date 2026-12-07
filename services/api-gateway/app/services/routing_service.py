@@ -1,20 +1,24 @@
-"""Routing orchestration service with OSRM primary adapter, explicit dev fallback, and caching."""
+"""Routing orchestration with OSRM, Phase 4 Smart Routing scoring, and deterministic fallback."""
 
 import logging
 import uuid
+from typing import Any
 
 from app.clients.redis_client import CacheManager
 from app.clients.routing.base import RoutingProviderProtocol
 from app.clients.routing.mock_adapter import DevMockRoutingAdapter
+from app.clients.smart_routing_client import SmartRoutingClient, smart_routing_client
 from app.config import settings
 from app.core.exceptions import NotFoundError, UpstreamUnavailableError
 from app.db.models.user import User, UserRole
 from app.repositories.route_repo import SavedRouteRecord, SavedRouteRepositoryProtocol
 from app.schemas.routing import (
+    SMART_ROUTE_OBJECTIVES,
     RouteComputeRequest,
     RouteComputeResponse,
     SavedRouteCreateRequest,
     SavedRouteResponse,
+    SmartPredictionTrace,
 )
 
 logger = logging.getLogger(__name__)
@@ -46,6 +50,7 @@ class RoutingService:
         primary_provider: RoutingProviderProtocol,
         cache: CacheManager,
         route_repo: SavedRouteRepositoryProtocol,
+        smart_client: SmartRoutingClient | None = None,
         allow_dev_mock: bool | None = None,
         force_mock: bool | None = None,
     ) -> None:
@@ -53,6 +58,7 @@ class RoutingService:
         self._mock = DevMockRoutingAdapter()
         self._cache = cache
         self._repo = route_repo
+        self._smart_client = smart_client or smart_routing_client
         self._allow_dev_mock = (
             settings.routing_allow_dev_mock if allow_dev_mock is None else allow_dev_mock
         )
@@ -60,7 +66,149 @@ class RoutingService:
             (settings.routing_provider == "mock") if force_mock is None else force_mock
         )
 
+    async def _obtain_candidates(self, payload: RouteComputeRequest) -> list[RouteComputeResponse]:
+        if self._force_mock:
+            return await self._mock.compute_candidate_routes(payload)
+
+        cand_fn = getattr(self._primary, "compute_candidate_routes", None)
+        try:
+            if callable(cand_fn):
+                res: list[RouteComputeResponse] = await cand_fn(payload)
+                return res
+            return [await self._primary.compute_route(payload)]
+        except UpstreamUnavailableError:
+            if self._allow_dev_mock and settings.environment in ("development", "test"):
+                logger.warning(
+                    "Primary routing provider '%s' unavailable; using DevMockRoutingAdapter.",
+                    self._primary.provider_name,
+                )
+                return await self._mock.compute_candidate_routes(payload)
+            raise
+
+    @staticmethod
+    def _build_baseline_fallback(
+        candidates: list[RouteComputeResponse],
+        *,
+        requested_objective: str,
+        reason: str,
+    ) -> RouteComputeResponse:
+        baseline = min(candidates, key=lambda c: c.duration_seconds)
+        fallback_note = (
+            f"SMART_ROUTING_FALLBACK ({reason}): Reverted deterministically to Phase 1 "
+            f"baseline fastest route ({baseline.duration_seconds:.1f}s)."
+        )
+        combined_warn = (
+            f"{baseline.warning} | {fallback_note}" if baseline.warning else fallback_note
+        )
+        return baseline.model_copy(
+            update={
+                "objective": requested_objective,
+                "baseline_duration_seconds": baseline.duration_seconds,
+                "predicted_duration_seconds": None,
+                "weighted_objective_cost": None,
+                "fallback_used": True,
+                "fallback_reason": reason,
+                "prediction_trace": None,
+                "warning": combined_warn,
+            }
+        )
+
+    async def _compute_smart_route(
+        self,
+        payload: RouteComputeRequest,
+    ) -> RouteComputeResponse:
+        candidates = await self._obtain_candidates(payload)
+        cand_map: dict[str, RouteComputeResponse] = {}
+        scoring_inputs: list[dict[str, Any]] = []
+
+        for idx, cand in enumerate(candidates):
+            cid = f"cand-{idx}"
+            cand_map[cid] = cand
+            scoring_inputs.append(
+                {
+                    "candidate_id": cid,
+                    "geometry": cand.geometry.model_dump(),
+                    "distance_meters": cand.distance_meters,
+                    "base_duration_seconds": cand.duration_seconds,
+                }
+            )
+
+        try:
+            score_resp = await self._smart_client.score_candidate_routes(
+                objective=payload.objective,
+                candidates=scoring_inputs,
+                risk_weight=payload.risk_weight,
+            )
+        except UpstreamUnavailableError as exc:
+            logger.warning("Smart routing service unavailable (%s); falling back to Phase 1.", exc)
+            return self._build_baseline_fallback(
+                candidates,
+                requested_objective=payload.objective,
+                reason="ml_service_unavailable",
+            )
+
+        if score_resp.get("fallback_recommended", True):
+            reason = str(score_resp.get("fallback_reason") or "predictions_unavailable")
+            return self._build_baseline_fallback(
+                candidates,
+                requested_objective=payload.objective,
+                reason=reason,
+            )
+
+        selected_id = str(score_resp.get("selected_candidate_id") or "")
+        if selected_id not in cand_map:
+            return self._build_baseline_fallback(
+                candidates,
+                requested_objective=payload.objective,
+                reason="invalid_candidate_selection",
+            )
+
+        chosen_route = cand_map[selected_id]
+        scored_items = {
+            str(item["candidate_id"]): item for item in (score_resp.get("scored_candidates") or [])
+        }
+        win_meta = scored_items.get(selected_id, {})
+
+        pred_dur = round(
+            float(win_meta.get("predicted_duration_seconds", chosen_route.duration_seconds)), 2
+        )
+        base_dur = round(
+            float(win_meta.get("base_duration_seconds", chosen_route.duration_seconds)), 2
+        )
+        obj_cost = round(float(win_meta.get("weighted_objective_cost", pred_dur)), 2)
+
+        trace = SmartPredictionTrace(
+            bundle_version=str(score_resp.get("bundle_version") or "unknown"),
+            is_synthetic_data=bool(score_resp.get("is_synthetic_data", False)),
+            horizon_minutes=int(score_resp.get("horizon_minutes", 15)),
+            risk_weight_applied=float(score_resp.get("risk_weight_applied", 0.35)),
+            mean_eta_multiplier=float(win_meta.get("mean_eta_multiplier", 1.0)),
+            mean_hazard_risk=float(win_meta.get("mean_hazard_risk", 0.0)),
+            coverage_ratio=float(win_meta.get("coverage_ratio", 0.0)),
+            matched_segments=list(win_meta.get("matched_segments") or []),
+            max_prediction_age_seconds=float(score_resp.get("max_prediction_age_seconds", 0.0)),
+        )
+
+        warnings = [w for w in (chosen_route.warning, score_resp.get("warning")) if w]
+        return chosen_route.model_copy(
+            update={
+                "objective": payload.objective,
+                "duration_seconds": pred_dur,
+                "baseline_duration_seconds": base_dur,
+                "predicted_duration_seconds": pred_dur,
+                "weighted_objective_cost": obj_cost,
+                "fallback_used": False,
+                "fallback_reason": None,
+                "prediction_trace": trace,
+                "provider": f"{chosen_route.provider}+ml-routing",
+                "warning": " | ".join(warnings) if warnings else None,
+            }
+        )
+
     async def compute_route(self, payload: RouteComputeRequest) -> RouteComputeResponse:
+        if payload.objective in SMART_ROUTE_OBJECTIVES:
+            return await self._compute_smart_route(payload)
+
         if self._force_mock:
             return await self._mock.compute_route(payload)
 

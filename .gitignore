@@ -69,6 +69,10 @@ next-env.d.ts.bak
 mlruns/
 mlartifacts/
 wandb/
+services/ml-routing/artifacts/
+*.parquet
+*.pq
+data_samples/
 
 # Docker & Local Infrastructure Volumes
 infra/docker/volumes/

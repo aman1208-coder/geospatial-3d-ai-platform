@@ -1,4 +1,4 @@
-"""Routing engine request/response and saved route schemas."""
+"""Routing engine request/response, Phase 4 predictive trace, and saved route schemas."""
 
 import uuid
 from datetime import datetime
@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field, field_validator
 from app.schemas.common import CoordinatePoint, GeoJSONLineString
 
 TravelProfile = Literal["driving", "walking", "cycling"]
-RouteObjective = Literal["fastest", "shortest"]
+RouteObjective = Literal["fastest", "shortest", "lowest_predicted_eta", "balanced_eta_risk"]
+SMART_ROUTE_OBJECTIVES: tuple[str, ...] = ("lowest_predicted_eta", "balanced_eta_risk")
 
 
 class RouteStep(BaseModel):
@@ -18,12 +19,25 @@ class RouteStep(BaseModel):
     duration_seconds: float = Field(..., ge=0.0)
 
 
+class SmartPredictionTrace(BaseModel):
+    bundle_version: str
+    is_synthetic_data: bool
+    horizon_minutes: int
+    risk_weight_applied: float
+    mean_eta_multiplier: float
+    mean_hazard_risk: float
+    coverage_ratio: float
+    matched_segments: list[str] = Field(default_factory=list)
+    max_prediction_age_seconds: float = 0.0
+
+
 class RouteComputeRequest(BaseModel):
     origin: CoordinatePoint
     destination: CoordinatePoint
     waypoints: list[CoordinatePoint] = Field(default_factory=list, max_length=15)
     profile: TravelProfile = "driving"
     objective: RouteObjective = "fastest"
+    risk_weight: float | None = Field(default=None, ge=0.0, le=5.0)
 
 
 class RouteComputeResponse(BaseModel):
@@ -35,6 +49,12 @@ class RouteComputeResponse(BaseModel):
     geometry: GeoJSONLineString
     distance_meters: float = Field(..., ge=0.0)
     duration_seconds: float = Field(..., ge=0.0)
+    baseline_duration_seconds: float | None = None
+    predicted_duration_seconds: float | None = None
+    weighted_objective_cost: float | None = None
+    fallback_used: bool = False
+    fallback_reason: str | None = None
+    prediction_trace: SmartPredictionTrace | None = None
     steps: list[RouteStep] = Field(default_factory=list)
     provider: str
     is_mock: bool = False

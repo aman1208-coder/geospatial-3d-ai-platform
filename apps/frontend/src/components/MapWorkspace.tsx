@@ -15,6 +15,7 @@ import {
 } from "@/hooks/use-geospatial-queries";
 import { ApiRequestError } from "@/lib/api-client";
 import { formatDistance, formatDuration, parseLonLatPair } from "@/lib/geo-validation";
+import { clampRiskWeight, describeSmartRouteStatus } from "@/lib/smart-routing-utils";
 import {
   canPublishPublicFeatures,
   isAdminUser,
@@ -75,6 +76,7 @@ export function MapWorkspace() {
   const [origLat, setOrigLat] = useState("");
   const [destLon, setDestLon] = useState("");
   const [destLat, setDestLat] = useState("");
+  const [riskWeightInput, setRiskWeightInput] = useState("0.35");
   const [saveRouteName, setSaveRouteName] = useState("");
   const [routingError, setRoutingError] = useState<string | null>(null);
 
@@ -166,11 +168,16 @@ export function MapWorkspace() {
     setRouteOrigin(o);
     setRouteDestination(d);
     try {
+      const parsedRisk =
+        routeObjective === "balanced_eta_risk"
+          ? clampRiskWeight(Number.parseFloat(riskWeightInput))
+          : undefined;
       const result = await computeRouteMutation.mutateAsync({
         origin: o,
         destination: d,
         profile: routeProfile,
         objective: routeObjective,
+        risk_weight: parsedRisk,
       });
       setActiveRoute(result);
     } catch (err) {
@@ -587,10 +594,31 @@ export function MapWorkspace() {
                       }
                       className="rounded border border-slate-700 bg-slate-900 px-2 py-1"
                     >
-                      <option value="fastest">Fastest</option>
-                      <option value="shortest">Shortest</option>
+                      <option value="fastest">Fastest (Baseline)</option>
+                      <option value="shortest">Shortest Distance</option>
+                      <option value="lowest_predicted_eta">
+                        Smart: Lowest Predicted ETA (+15m)
+                      </option>
+                      <option value="balanced_eta_risk">
+                        Smart: Balanced ETA + Hazard Risk
+                      </option>
                     </select>
                   </div>
+
+                  {routeObjective === "balanced_eta_risk" && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                      <span>Hazard Risk Weight (0–5):</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max="5"
+                        step="0.05"
+                        value={riskWeightInput}
+                        onChange={(e) => setRiskWeightInput(e.target.value)}
+                        className="w-20 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-right"
+                      />
+                    </div>
+                  )}
 
                   <button
                     type="submit"
@@ -603,9 +631,33 @@ export function MapWorkspace() {
 
                 {activeRoute && (
                   <div className="space-y-2 rounded border border-slate-800 bg-slate-950 p-3">
-                    {activeRoute.is_mock && (
+                    {(activeRoute.is_mock || activeRoute.fallback_used) && (
                       <div className="rounded border border-amber-600/80 bg-amber-950/80 p-2 text-[11px] text-amber-200">
-                        {activeRoute.warning}
+                        {activeRoute.warning ?? describeSmartRouteStatus(activeRoute).summary}
+                      </div>
+                    )}
+
+                    {activeRoute.prediction_trace && (
+                      <div className="space-y-1 rounded border border-indigo-700/70 bg-indigo-950/50 p-2 text-[11px] text-indigo-100">
+                        <div className="flex items-center justify-between font-medium">
+                          <span>Predictive Trace (+{activeRoute.prediction_trace.horizon_minutes}m)</span>
+                          {activeRoute.prediction_trace.is_synthetic_data && (
+                            <span className="rounded bg-amber-800/80 px-1.5 py-0.5 text-[9px] uppercase text-amber-100">
+                              Synthetic Sample Model
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-indigo-200">
+                          {describeSmartRouteStatus(activeRoute).summary} · Hazard{" "}
+                          {(activeRoute.prediction_trace.mean_hazard_risk * 100).toFixed(0)}%
+                        </div>
+                        {activeRoute.baseline_duration_seconds != null && (
+                          <div className="text-[10px] text-slate-300">
+                            Baseline Free-Flow/OSRM:{" "}
+                            {formatDuration(activeRoute.baseline_duration_seconds)} → Predicted:{" "}
+                            {formatDuration(activeRoute.duration_seconds)}
+                          </div>
+                        )}
                       </div>
                     )}
 

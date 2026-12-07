@@ -13,6 +13,7 @@ from app.clients.es_client import es_search_manager
 from app.clients.queue_client import job_queue_publisher
 from app.clients.redis_client import cache_manager
 from app.clients.routing.osrm_adapter import osrm_routing_adapter
+from app.clients.smart_routing_client import smart_routing_client
 from app.clients.vision_pool import vision_worker_pool
 from app.config import settings
 from app.core.exceptions import register_exception_handlers
@@ -25,6 +26,7 @@ configure_logging(settings.log_level)
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     yield
+    await smart_routing_client.close()
     await vision_worker_pool.close()
     await job_queue_publisher.close()
     await osrm_routing_adapter.close()

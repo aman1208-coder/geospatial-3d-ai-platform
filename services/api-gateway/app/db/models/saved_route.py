@@ -20,7 +20,7 @@ class SavedRoute(Base):
             name="valid_route_profile",
         ),
         CheckConstraint(
-            "objective IN ('fastest', 'shortest')",
+            "objective IN ('fastest', 'shortest', 'lowest_predicted_eta', 'balanced_eta_risk')",
             name="valid_route_objective",
         ),
     )
@@ -34,7 +34,7 @@ class SavedRoute(Base):
     )
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     profile: Mapped[str] = mapped_column(String(20), nullable=False)
-    objective: Mapped[str] = mapped_column(String(20), nullable=False)
+    objective: Mapped[str] = mapped_column(String(40), nullable=False)
     origin_geom: Mapped[WKBElement] = mapped_column(
         Geometry(geometry_type="POINT", srid=4326, spatial_index=False),
         nullable=False,

@@ -22,10 +22,7 @@ def _tiny_png(width: int = 64, height: int = 64) -> bytes:
     raw_rows = b"".join(b"\x00" + (b"\x10\x20\x30" * width) for _ in range(height))
     idat = zlib.compress(raw_rows)
     return (
-        b"\x89PNG\r\n\x1a\n"
-        + _chunk(b"IHDR", ihdr)
-        + _chunk(b"IDAT", idat)
-        + _chunk(b"IEND", b"")
+        b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", idat) + _chunk(b"IEND", b"")
     )
 
 
