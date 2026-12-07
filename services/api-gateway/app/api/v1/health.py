@@ -5,8 +5,10 @@ from fastapi import APIRouter, Depends, Response, status
 from app import __version__
 from app.api.v1.auth import get_cache_manager
 from app.clients.es_client import es_search_manager
+from app.clients.queue_client import job_queue_publisher
 from app.clients.redis_client import CacheManager
 from app.clients.routing.osrm_adapter import osrm_routing_adapter
+from app.clients.s3_client import s3_storage_adapter
 from app.config import settings
 from app.db.session import check_db_health, db_circuit_breaker
 
@@ -63,5 +65,7 @@ async def readiness(
             es_search_manager.breaker.snapshot(),
             cache.breaker.snapshot(),
             osrm_routing_adapter.breaker.snapshot(),
+            s3_storage_adapter.breaker.snapshot(),
+            job_queue_publisher.breaker.snapshot(),
         ],
     }

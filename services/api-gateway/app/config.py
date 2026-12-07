@@ -1,4 +1,4 @@
-"""Validated configuration for the Phase 1 API Gateway."""
+"""Validated configuration for the API Gateway (Phase 1 + Phase 2 3DGS)."""
 
 from functools import lru_cache
 from typing import Literal
@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_PLACEHOLDER_PREFIXES = ("replace_with_", "changeme_")
+_PLACEHOLDER_PREFIXES = ("replace_with_", "changeme_", "minioadmin_")
 
 
 class Settings(BaseSettings):
@@ -34,12 +34,37 @@ class Settings(BaseSettings):
     elasticsearch_index_prefix: str = "geo_platform"
     elasticsearch_timeout_seconds: float = 5.0
 
-    # Redis (TTL Cache & Token Revocation)
+    # Redis (TTL Cache, Rate Limits, WS Tickets, Pub/Sub & Queue)
     redis_url: str = "redis://localhost:6379/0"
+    arq_redis_url: str = "redis://localhost:6379/3"
     redis_socket_timeout_seconds: float = 2.0
     cache_default_ttl_seconds: int = 120
     cache_search_ttl_seconds: int = 60
     cache_route_ttl_seconds: int = 300
+
+    # S3 / MinIO Object Storage & CDN Delivery (Phase 2)
+    s3_endpoint_url: str = "http://localhost:9000"
+    s3_public_endpoint_url: str | None = None
+    s3_access_key_id: str = "minioadmin_placeholder"
+    s3_secret_access_key: str = "minioadmin_secret_placeholder"
+    s3_region: str = "us-east-1"
+    s3_use_ssl: bool = False
+    s3_bucket_raw_imagery: str = "raw-imagery"
+    s3_bucket_3dgs_assets: str = "3dgs-assets"
+    s3_signed_url_ttl_seconds: int = 300
+    cdn_public_base_url: str | None = None
+
+    # Upload Validation, Quotas & 3DGS Job Lifecycle Limits (Phase 2)
+    upload_max_bytes: int = 250 * 1024 * 1024  # 250 MiB
+    archive_max_uncompressed_bytes: int = 1024 * 1024 * 1024  # 1 GiB
+    archive_max_compression_ratio: float = 50.0
+    archive_min_images: int = 3
+    archive_max_files: int = 1000
+    upload_rate_limit_per_hour: int = 10
+    max_concurrent_jobs_per_user: int = 2
+    job_default_max_retries: int = 2
+    job_default_timeout_seconds: int = 3600
+    ws_ticket_ttl_seconds: int = 60
 
     # JWT & RBAC Security
     jwt_secret_key: str = "replace_with_256bit_hex_secret_in_local_env_0000000000000000"
@@ -81,6 +106,12 @@ class Settings(BaseSettings):
             if self.jwt_secret_key == self.jwt_refresh_secret_key:
                 raise ValueError(
                     "JWT_SECRET_KEY and JWT_REFRESH_SECRET_KEY must differ in staging/production."
+                )
+            if self.s3_access_key_id.startswith(_PLACEHOLDER_PREFIXES) or (
+                self.s3_secret_access_key.startswith(_PLACEHOLDER_PREFIXES)
+            ):
+                raise ValueError(
+                    "S3 credentials cannot use local placeholder values in staging/production."
                 )
             if self.routing_allow_dev_mock or self.routing_provider == "mock":
                 raise ValueError(

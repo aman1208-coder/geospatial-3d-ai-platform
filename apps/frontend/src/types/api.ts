@@ -156,3 +156,94 @@ export interface ReadinessResponse {
     retry_after_seconds: number;
   }>;
 }
+
+export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type ArtifactType = "ply" | "splat" | "cameras_json" | "preview";
+
+export interface ArtifactMetadataItem {
+  id: string;
+  artifact_type: ArtifactType;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
+  gaussian_count: number | null;
+  pipeline_engine: string;
+  pipeline_version: string;
+  is_mock: boolean;
+  created_at: string;
+}
+
+export interface ArtifactSignedDownloadItem extends ArtifactMetadataItem {
+  download_url: string;
+  expires_in_seconds: number | null;
+  cache_control: string;
+  delivery_mode: string;
+}
+
+export interface ReconstructionJobItem {
+  id: string;
+  owner_id: string;
+  feature_id: string | null;
+  name: string;
+  visibility: FeatureVisibility;
+  status: JobStatus;
+  stage: string;
+  progress_percent: number;
+  input_format: string;
+  image_count: number;
+  has_colmap_poses: boolean;
+  source_size_bytes: number;
+  pipeline_engine: string;
+  pipeline_version: string;
+  is_mock: boolean;
+  attempt_count: number;
+  max_retries: number;
+  timeout_seconds: number;
+  cancel_requested: boolean;
+  error_code: string | null;
+  error_message: string | null;
+  params: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  artifacts: ArtifactMetadataItem[];
+  idempotent_replay: boolean;
+  warning: string | null;
+  queued_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  updated_at: string;
+}
+
+export interface JobListResponse {
+  total: number;
+  items: ReconstructionJobItem[];
+}
+
+export interface JobAssetDeliveryResponse {
+  job_id: string;
+  visibility: FeatureVisibility;
+  pipeline_engine: string;
+  pipeline_version: string;
+  is_mock: boolean;
+  warning: string | null;
+  assets: ArtifactSignedDownloadItem[];
+}
+
+export interface WsTicketResponse {
+  ticket: string;
+  expires_in_seconds: number;
+}
+
+export interface JobProgressWsEvent {
+  event: "snapshot" | "progress" | "terminal";
+  job_id: string;
+  status: JobStatus;
+  stage: string;
+  progress_percent: number;
+  attempt_count: number;
+  pipeline_engine: string;
+  pipeline_version: string;
+  is_mock: boolean;
+  error_code: string | null;
+  error_message: string | null;
+  updated_at: string;
+}

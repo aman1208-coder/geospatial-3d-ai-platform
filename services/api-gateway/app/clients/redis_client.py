@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import secrets
 import time
 import uuid
 from typing import Any
@@ -40,6 +41,8 @@ class CacheManager:
         )
         # In-process defense-in-depth fallback for revoked token JTIs -> expiry epoch
         self._local_revoked_jtis: dict[str, float] = {}
+        # Single-use WebSocket tickets fallback: ticket -> (user_id, expiry_monotonic)
+        self._local_ws_tickets: dict[str, tuple[uuid.UUID, float]] = {}
 
     @property
     def client(self) -> Redis:
@@ -163,6 +166,41 @@ class CacheManager:
         except REDIS_TRIP_EXCEPTIONS as exc:
             await self.breaker.record_failure(exc)
             return False
+
+    async def issue_ws_ticket(self, user_id: uuid.UUID, ttl_seconds: int = 60) -> str:
+        ticket = secrets.token_urlsafe(32)
+        ttl = max(5, ttl_seconds)
+        now = time.monotonic()
+        self._local_ws_tickets = {k: v for k, v in self._local_ws_tickets.items() if v[1] > now}
+        self._local_ws_tickets[ticket] = (user_id, now + ttl)
+
+        if self.breaker.state != "open":
+            try:
+                await self._redis.set(f"geo:ws:ticket:{ticket}", str(user_id), ex=ttl)
+                await self.breaker.record_success()
+            except REDIS_TRIP_EXCEPTIONS as exc:
+                await self.breaker.record_failure(exc)
+        return ticket
+
+    async def consume_ws_ticket(self, ticket: str) -> uuid.UUID | None:
+        now = time.monotonic()
+        local_hit = self._local_ws_tickets.pop(ticket, None)
+
+        redis_uid: str | None = None
+        if self.breaker.state != "open":
+            try:
+                raw = await self._redis.getdel(f"geo:ws:ticket:{ticket}")
+                await self.breaker.record_success()
+                if raw is not None:
+                    redis_uid = str(raw)
+            except REDIS_TRIP_EXCEPTIONS as exc:
+                await self.breaker.record_failure(exc)
+
+        if redis_uid is not None:
+            return uuid.UUID(redis_uid)
+        if local_hit is not None and local_hit[1] > now:
+            return local_hit[0]
+        return None
 
 
 cache_manager = CacheManager()

@@ -68,6 +68,23 @@ class ValidationAppError(AppError):
     error_code = "validation_error"
 
 
+class PayloadTooLargeError(AppError):
+    status_code = 413
+    error_code = "payload_too_large"
+
+
+class RateLimitExceededError(AppError):
+    status_code = 429
+    error_code = "rate_limit_exceeded"
+
+    def __init__(self, message: str, retry_after_seconds: int = 60) -> None:
+        super().__init__(
+            message,
+            details={"retry_after_seconds": retry_after_seconds},
+            headers={"Retry-After": str(max(1, retry_after_seconds))},
+        )
+
+
 class UpstreamUnavailableError(AppError):
     status_code = 503
     error_code = "service_unavailable"

@@ -1,7 +1,7 @@
 """Shared pytest fixtures, Shapely-backed repositories, and FakeRedis wiring for API Gateway."""
 
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
@@ -12,13 +12,25 @@ from shapely.geometry import box, shape
 
 from app.api.v1.auth import get_cache_manager, get_user_repo
 from app.api.v1.features import get_feature_repo, get_search_indexer
+from app.api.v1.jobs import (
+    get_job_repo,
+    get_queue_publisher,
+    get_storage_adapter,
+    get_upload_rate_limiter,
+)
 from app.api.v1.routing import get_routing_provider, get_saved_route_repo
 from app.api.v1.search import get_search_backend
+from app.clients.queue_client import ArqJobQueuePublisher
 from app.clients.redis_client import CacheManager
 from app.clients.routing.mock_adapter import DevMockRoutingAdapter, haversine_meters
+from app.clients.s3_client import SignedAssetDelivery
+from app.core.exceptions import ConflictError
+from app.core.rate_limiter import UploadRateLimiter
+from app.db.models.reconstruction import TERMINAL_JOB_STATUSES
 from app.db.models.user import User, UserRole
 from app.main import create_app
 from app.repositories.feature_repo import FeatureRecord, FeatureSpatialFilter
+from app.repositories.job_repo import ArtifactRecord, DeadLetterRecord, JobRecord
 from app.repositories.route_repo import SavedRouteRecord
 from app.schemas.common import CoordinatePoint
 from app.schemas.search import ReindexSummaryResponse, SearchHitItem, SearchQueryFilter
@@ -369,17 +381,278 @@ class InMemorySavedRouteRepo:
         return self.routes.pop(route_id, None) is not None
 
 
+class InMemoryStorageAdapter:
+    def __init__(self, cdn_public_base_url: str | None = None) -> None:
+        self.objects: dict[tuple[str, str], dict[str, Any]] = {}
+        self.cdn_public_base_url = cdn_public_base_url
+
+    async def put_bytes(
+        self,
+        *,
+        bucket: str,
+        key: str,
+        data: bytes,
+        content_type: str,
+        metadata: dict[str, str] | None = None,
+        is_public: bool = False,
+    ) -> None:
+        self.objects[(bucket, key)] = {
+            "data": data,
+            "content_type": content_type,
+            "metadata": dict(metadata or {}),
+            "is_public": is_public,
+        }
+
+    async def delete_object(self, *, bucket: str, key: str) -> None:
+        self.objects.pop((bucket, key), None)
+
+    async def generate_delivery_url(
+        self,
+        *,
+        bucket: str,
+        key: str,
+        filename: str,
+        sha256: str,
+        is_public: bool,
+    ) -> SignedAssetDelivery:
+        if is_public and self.cdn_public_base_url:
+            base = self.cdn_public_base_url.rstrip("/")
+            return SignedAssetDelivery(
+                url=f"{base}/{key}?v={sha256[:12]}",
+                expires_in_seconds=None,
+                cache_control="public, max-age=31536000, immutable",
+                delivery_mode="cdn_public",
+            )
+        ttl = 3600 if is_public else 300
+        cache_hdr = "public, max-age=3600" if is_public else "private, no-store"
+        return SignedAssetDelivery(
+            url=f"http://minio.local/{bucket}/{key}?X-Amz-Expires={ttl}&file={filename}",
+            expires_in_seconds=ttl,
+            cache_control=cache_hdr,
+            delivery_mode="presigned_public" if is_public else "presigned_private",
+        )
+
+
+class InMemoryJobRepo:
+    def __init__(self) -> None:
+        self.jobs: dict[uuid.UUID, JobRecord] = {}
+        self.dlq: dict[uuid.UUID, DeadLetterRecord] = {}
+
+    async def get_by_id(self, job_id: uuid.UUID) -> JobRecord | None:
+        return self.jobs.get(job_id)
+
+    async def get_by_idempotency_key(
+        self, owner_id: uuid.UUID, idempotency_key: str
+    ) -> JobRecord | None:
+        for j in self.jobs.values():
+            if j.owner_id == owner_id and j.idempotency_key == idempotency_key:
+                return j
+        return None
+
+    async def count_active_for_user(self, owner_id: uuid.UUID) -> int:
+        return sum(
+            1
+            for j in self.jobs.values()
+            if j.owner_id == owner_id and j.status in ("queued", "running")
+        )
+
+    async def create(
+        self,
+        *,
+        job_id: uuid.UUID,
+        owner_id: uuid.UUID,
+        feature_id: uuid.UUID | None,
+        name: str,
+        visibility: str,
+        idempotency_key: str | None,
+        request_hash: str,
+        source_bucket: str,
+        source_key: str,
+        source_size_bytes: int,
+        source_sha256: str,
+        image_count: int,
+        has_colmap_poses: bool,
+        max_retries: int,
+        timeout_seconds: int,
+        params: dict[str, Any],
+    ) -> JobRecord:
+        now = datetime.now(UTC)
+        rec = JobRecord(
+            id=job_id,
+            owner_id=owner_id,
+            feature_id=feature_id,
+            name=name,
+            visibility=visibility,
+            status="queued",
+            stage="queued",
+            progress_percent=0,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+            input_format="images_zip",
+            source_bucket=source_bucket,
+            source_key=source_key,
+            source_size_bytes=source_size_bytes,
+            source_sha256=source_sha256,
+            image_count=image_count,
+            has_colmap_poses=has_colmap_poses,
+            pipeline_engine="nerfstudio-splatfacto",
+            pipeline_version="pending",
+            is_mock=False,
+            attempt_count=0,
+            max_retries=max_retries,
+            timeout_seconds=timeout_seconds,
+            cancel_requested=False,
+            error_code=None,
+            error_message=None,
+            params=dict(params),
+            metrics={},
+            queued_at=now,
+            started_at=None,
+            completed_at=None,
+            updated_at=now,
+            artifacts=[],
+        )
+        self.jobs[job_id] = rec
+        return rec
+
+    async def list_for_user(
+        self,
+        *,
+        owner_id: uuid.UUID,
+        status: str | None,
+        limit: int,
+        offset: int,
+    ) -> tuple[list[JobRecord], int]:
+        matched = [
+            j
+            for j in self.jobs.values()
+            if j.owner_id == owner_id and (status is None or j.status == status)
+        ]
+        matched.sort(key=lambda r: r.queued_at, reverse=True)
+        return matched[offset : offset + limit], len(matched)
+
+    async def mark_cancelled_or_request_cancel(self, job_id: uuid.UUID) -> JobRecord | None:
+        j = self.jobs.get(job_id)
+        if j is None:
+            return None
+        if j.status in TERMINAL_JOB_STATUSES:
+            raise ConflictError(f"Job '{job_id}' is already in terminal state '{j.status}'.")
+        now = datetime.now(UTC)
+        j.cancel_requested = True
+        if j.status == "queued":
+            j.status = "cancelled"
+            j.stage = "cancelled"
+            j.completed_at = now
+        else:
+            j.stage = "cancelling"
+        j.updated_at = now
+        return j
+
+    async def mark_queue_failure(
+        self, job_id: uuid.UUID, error_code: str, error_message: str
+    ) -> None:
+        j = self.jobs.get(job_id)
+        if j:
+            j.status = "failed"
+            j.error_code = error_code
+            j.error_message = error_message
+            j.completed_at = datetime.now(UTC)
+
+    async def list_dead_letters(self, *, unreviewed_only: bool = False) -> list[DeadLetterRecord]:
+        items = list(self.dlq.values())
+        if unreviewed_only:
+            items = [d for d in items if d.reviewed_at is None]
+        return items
+
+    async def requeue_from_dead_letter(
+        self,
+        *,
+        job_id: uuid.UUID,
+        admin_id: uuid.UUID,
+        resolution_notes: str,
+    ) -> JobRecord | None:
+        j = self.jobs.get(job_id)
+        if j is None:
+            return None
+        if j.status != "failed":
+            raise ConflictError(f"Only failed jobs can be re-queued (current: '{j.status}').")
+        now = datetime.now(UTC)
+        if job_id in self.dlq:
+            self.dlq[job_id].reviewed_at = now
+            self.dlq[job_id].reviewed_by = admin_id
+            self.dlq[job_id].resolution_notes = resolution_notes
+        j.status = "queued"
+        j.stage = "requeued_by_admin"
+        j.progress_percent = 0
+        j.error_code = None
+        j.error_message = None
+        j.cancel_requested = False
+        j.completed_at = None
+        j.updated_at = now
+        return j
+
+    async def get_metrics_snapshot(self) -> dict[str, Any]:
+        counts = {"queued": 0, "running": 0, "succeeded": 0, "failed": 0, "cancelled": 0}
+        durations: list[float] = []
+        for j in self.jobs.values():
+            counts[j.status] = counts.get(j.status, 0) + 1
+            if j.started_at and j.completed_at:
+                durations.append(max(0.0, (j.completed_at - j.started_at).total_seconds()))
+        durations.sort()
+        unrev = sum(1 for d in self.dlq.values() if d.reviewed_at is None)
+        return {
+            "jobs_by_status": counts,
+            "dlq_unreviewed_count": unrev,
+            "duration_seconds": {
+                "completed_jobs": len(durations),
+                "avg_seconds": round(sum(durations) / len(durations), 3) if durations else 0.0,
+                "p95_seconds": round(durations[-1], 3) if durations else 0.0,
+                "max_seconds": round(durations[-1], 3) if durations else 0.0,
+            },
+        }
+
+
+def make_test_artifact(
+    job_id: uuid.UUID, *, artifact_type: str = "splat", is_mock: bool = True
+) -> ArtifactRecord:
+    return ArtifactRecord(
+        id=uuid.uuid4(),
+        job_id=job_id,
+        artifact_type=artifact_type,
+        bucket="3dgs-assets",
+        object_key=f"outputs/{job_id}/scene.{artifact_type}",
+        content_type="application/octet-stream",
+        size_bytes=4096,
+        sha256="ab" * 32,
+        gaussian_count=128,
+        pipeline_engine="cpu-mock-splatfacto" if is_mock else "nerfstudio-splatfacto",
+        pipeline_version="0.1.0-cpu-mock" if is_mock else "nerfstudio-1.1-gsplat-cu124",
+        is_mock=is_mock,
+        created_at=datetime.now(UTC),
+    )
+
+
 class TestContext:
     __test__ = False
 
     def __init__(self) -> None:
-        self.fake_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
-        self.cache = CacheManager(redis_client=self.fake_redis)
+        self.fake_server = fakeredis.FakeServer()
+        # Separate FakeRedis client instances backed by one shared FakeServer prevent
+        # cross-event-loop Queue binding between pytest's loop and TestClient's portal loop.
+        app_redis = fakeredis.aioredis.FakeRedis(server=self.fake_server, decode_responses=True)
+        self.fake_redis = fakeredis.aioredis.FakeRedis(
+            server=self.fake_server, decode_responses=True
+        )
+        self.cache = CacheManager(redis_client=app_redis)
         self.user_repo = InMemoryUserRepo()
         self.feature_repo = InMemoryFeatureRepo()
         self.search_backend = InMemorySearchBackend()
         self.route_repo = InMemorySavedRouteRepo()
         self.routing_provider: Any = DevMockRoutingAdapter()
+        self.job_repo = InMemoryJobRepo()
+        self.storage_adapter = InMemoryStorageAdapter()
+        self.queue_publisher = ArqJobQueuePublisher(redis_override=app_redis)
+        self.rate_limiter = UploadRateLimiter(cache=self.cache, hourly_limit=10)
 
         self.app = create_app()
         self.app.dependency_overrides[get_cache_manager] = lambda: self.cache
@@ -389,9 +662,15 @@ class TestContext:
         self.app.dependency_overrides[get_search_backend] = lambda: self.search_backend
         self.app.dependency_overrides[get_saved_route_repo] = lambda: self.route_repo
         self.app.dependency_overrides[get_routing_provider] = lambda: self.routing_provider
+        self.app.dependency_overrides[get_job_repo] = lambda: self.job_repo
+        self.app.dependency_overrides[get_storage_adapter] = lambda: self.storage_adapter
+        self.app.dependency_overrides[get_queue_publisher] = lambda: self.queue_publisher
+        self.app.dependency_overrides[get_upload_rate_limiter] = lambda: self.rate_limiter
         self.client = TestClient(self.app)
 
 
 @pytest.fixture()
-def ctx() -> TestContext:
-    return TestContext()
+def ctx() -> Iterator[TestContext]:
+    instance = TestContext()
+    with instance.client:
+        yield instance

@@ -35,6 +35,24 @@ async def test_live_postgis_gist_indexes_es_reindex_and_redis_cache() -> None:
         assert "gist" in index_defs["idx_geo_features_geom"].lower()
         assert "idx_saved_routes_route_geom" in index_defs
 
+        phase2_tables = (
+            (
+                await session.execute(
+                    text(
+                        "SELECT tablename FROM pg_tables "
+                        "WHERE schemaname = 'public' AND tablename LIKE 'reconstruction_%'"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert {
+            "reconstruction_jobs",
+            "reconstruction_artifacts",
+            "reconstruction_dead_letters",
+        }.issubset(set(phase2_tables))
+
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         ready = await client.get("/api/v1/health/ready")

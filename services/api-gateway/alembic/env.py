@@ -10,7 +10,14 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from alembic import context
 from app.config import settings
 from app.db.base import Base
-from app.db.models import GeoFeature, SavedRoute, User  # noqa: F401
+from app.db.models import (  # noqa: F401
+    GeoFeature,
+    ReconstructionArtifact,
+    ReconstructionDeadLetter,
+    ReconstructionJob,
+    SavedRoute,
+    User,
+)
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)

@@ -5,9 +5,10 @@ Monorepo separating CPU-bound web/geospatial APIs and the Next.js MapLibre front
 ## Current Implementation Status
 
 - **Phase 1 (Implemented):** Mapping, Search & Routing foundation — PostGIS (`Point`/`LineString`/`Polygon` + GIST spatial indexes + Alembic migrations), JWT authentication + RBAC (`viewer`, `editor`, `admin`), Elasticsearch text + `geo_point`/`geo_shape` search with atomic alias re-indexing from PostGIS, Redis TTL caching with strict per-user cache isolation, OSRM routing adapter (with explicit `DevMockRoutingAdapter` fallback for local dev), circuit breakers (`503` graceful degradation), Next.js 14 + MapLibre GL + Zustand + React Query workspace, Docker Compose, and GitHub Actions CI.
-- **Phases 2–5 (Scaffolded Only):** `workers-3dgs`, `inference-cv`, `ml-routing`, and `mcp-agent` remain clean isolated scaffolds (`NeTAD` deferred until defined in Phase 3).
+- **Phase 2 (Implemented):** 3D Gaussian Splatting asynchronous processing infrastructure — streaming ZIP/MIME/Zip-Slip/Zip-Bomb upload validation, per-user upload rate & concurrency limits, `Idempotency-Key` deduplication, MinIO/S3 object storage adapter with private 5-min S3v4 presigned URLs & public CDN cache rules, `arq` Redis background worker (`workers-3dgs`), Apache-2.0 Nerfstudio `splatfacto` + `gsplat` GPU container (`infra/docker/Dockerfile.gpu`) + labeled `CpuMockReconstructionEngine` (`.ply` + `.splat`), single-use ticket authenticated WebSockets with HTTP polling fallback, Dead-Letter Queue (`DLQ`) review/retry, and Prometheus/JSON GPU & queue metrics.
+- **Phases 3–5 (Scaffolded Only):** `inference-cv`, `ml-routing`, and `mcp-agent` remain clean isolated scaffolds (`NeTAD` deferred until defined in Phase 3).
 
-See [docs/phase1-architecture.md](docs/phase1-architecture.md) for detailed architecture and data-flow notes.
+See [docs/phase1-architecture.md](docs/phase1-architecture.md) and [docs/phase2-cdn-and-runbook.md](docs/phase2-cdn-and-runbook.md) for detailed architecture, CDN configuration, and operational runbooks.
 
 ---
 

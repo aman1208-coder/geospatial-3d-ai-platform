@@ -16,6 +16,8 @@ bcrypt==4.0.1
 websockets==14.1
 python-multipart==0.0.20
 httpx==0.28.1
+boto3==1.36.0
+arq==0.26.3
 
 # Dev / CI
 pytest==8.3.4

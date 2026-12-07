@@ -7,8 +7,11 @@ pydantic==2.10.4
 pydantic-settings==2.7.0
 numpy==1.26.4
 plyfile==1.1
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
 
 # Dev / CI
 pytest==8.3.4
 pytest-asyncio==0.25.0
 ruff==0.8.4
+fakeredis==2.26.2

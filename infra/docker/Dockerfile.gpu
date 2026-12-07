@@ -1,0 +1,62 @@
+# ==============================================================================
+# Isolated GPU Worker Container for 3D Gaussian Splatting (Phase 2)
+# Engine: Nerfstudio `splatfacto` + `gsplat` (Apache-2.0 Permissive License)
+# Target Hardware: NVIDIA GPU >= 12 GB VRAM (T4, L4, A10G, RTX 3090/4090, A100)
+# Build from monorepo root:
+#   docker build -f infra/docker/Dockerfile.gpu -t geo-workers-3dgs:gpu .
+# ==============================================================================
+
+FROM nvidia/cuda:12.4.1-devel-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    TORCH_CUDA_ARCH_LIST="7.5;8.0;8.6;8.9;9.0" \
+    CUDA_HOME=/usr/local/cuda
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.11 \
+    python3.11-dev \
+    python3.11-venv \
+    python3-pip \
+    build-essential \
+    ninja-build \
+    cmake \
+    git \
+    curl \
+    colmap \
+    libgl1 \
+    libglib2.0-0 \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sf /usr/bin/python3.11 /usr/bin/python \
+    && python -m pip install --no-cache-dir --upgrade pip setuptools wheel
+
+WORKDIR /app
+
+# Install CUDA 12.4 PyTorch + Apache-2.0 gsplat & Nerfstudio splatfacto
+RUN pip install --no-cache-dir \
+    --index-url https://download.pytorch.org/whl/cu124 \
+    torch==2.5.1+cu124 \
+    torchvision==0.20.1+cu124 \
+    && pip install --no-cache-dir \
+    gsplat==1.4.0 \
+    nerfstudio==1.1.5
+
+COPY services/workers-3dgs/requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+RUN useradd --create-home --uid 1000 appuser \
+    && mkdir -p /tmp/geo-3dgs-scratch \
+    && chown -R appuser:appuser /app /tmp/geo-3dgs-scratch
+
+COPY services/workers-3dgs/ ./
+RUN chown -R appuser:appuser /app
+
+USER appuser
+
+ENV RECONSTRUCTION_ENGINE=splatfacto \
+    RECONSTRUCTION_ALLOW_CPU_MOCK=false \
+    WORK_SCRATCH_DIR=/tmp/geo-3dgs-scratch
+
+CMD ["arq", "worker.arq_worker.WorkerSettings"]

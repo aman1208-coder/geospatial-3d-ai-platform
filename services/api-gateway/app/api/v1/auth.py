@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.clients.redis_client import CacheManager, cache_manager
+from app.config import settings
 from app.core.exceptions import AuthenticationError
 from app.db.models.user import User
 from app.db.session import get_db_session
@@ -15,6 +16,7 @@ from app.schemas.auth import (
     UserRegisterRequest,
     UserResponse,
 )
+from app.schemas.jobs import WsTicketResponse
 from app.services.auth_service import AuthService, user_to_response
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -121,3 +123,16 @@ async def get_me(
 ) -> UserResponse:
     response.headers["Cache-Control"] = "private, no-store"
     return user_to_response(current_user)
+
+
+@router.post("/ws-ticket", response_model=WsTicketResponse)
+async def create_websocket_ticket(
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    cache: CacheManager = Depends(get_cache_manager),
+) -> WsTicketResponse:
+    """Issues a short-lived single-use opaque ticket for browser WebSocket connections."""
+    response.headers["Cache-Control"] = "private, no-store"
+    ttl = settings.ws_ticket_ttl_seconds
+    ticket = await cache.issue_ws_ticket(current_user.id, ttl_seconds=ttl)
+    return WsTicketResponse(ticket=ticket, expires_in_seconds=ttl)

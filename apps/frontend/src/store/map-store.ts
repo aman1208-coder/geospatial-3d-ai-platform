@@ -13,7 +13,7 @@ export type MapInteractionMode =
   | "pick_destination"
   | "add_point";
 
-export type SidebarTab = "features" | "search" | "routing";
+export type SidebarTab = "features" | "search" | "routing" | "3dgs";
 
 export interface MapWorkspaceState {
   activeTab: SidebarTab;

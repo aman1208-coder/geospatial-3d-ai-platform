@@ -24,6 +24,7 @@ import { useMapStore } from "@/store/map-store";
 import type { FeatureVisibility, RouteObjective, TravelProfile } from "@/types/api";
 import { AuthHeaderBar } from "./AuthHeaderBar";
 import { MapCanvas } from "./MapCanvas";
+import { ReconstructionPanel } from "./ReconstructionPanel";
 
 export function MapWorkspace() {
   const hydrateSession = useAuthStore((s) => s.hydrateFromSessionStorage);
@@ -214,13 +215,13 @@ export function MapWorkspace() {
       <div className="flex min-h-0 flex-1">
         {/* Left Control Panel */}
         <aside className="flex w-96 flex-col border-r border-slate-800 bg-slate-900">
-          <nav className="grid grid-cols-3 border-b border-slate-800 text-xs font-medium">
-            {(["features", "search", "routing"] as const).map((tab) => (
+          <nav className="grid grid-cols-4 border-b border-slate-800 text-xs font-medium">
+            {(["features", "search", "routing", "3dgs"] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setActiveTab(tab)}
-                className={`py-2.5 capitalize ${
+                className={`py-2.5 uppercase tracking-wide text-[11px] ${
                   activeTab === tab
                     ? "border-b-2 border-sky-500 text-sky-300 bg-slate-800/50"
                     : "text-slate-400 hover:text-slate-200"
@@ -700,6 +701,9 @@ export function MapWorkspace() {
                 )}
               </div>
             )}
+
+            {/* TAB 4: 3D GAUSSIAN SPLATTING */}
+            {activeTab === "3dgs" && <ReconstructionPanel />}
           </div>
         </aside>
 

@@ -25,6 +25,8 @@ dependencies = [
     "websockets==14.1",
     "python-multipart==0.0.20",
     "httpx==0.28.1",
+    "boto3==1.36.0",
+    "arq==0.26.3",
 ]
 
 [project.optional-dependencies]
@@ -53,4 +55,10 @@ line-length = 100
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.File",
+    "fastapi.Form",
+    "fastapi.Header",
+]
