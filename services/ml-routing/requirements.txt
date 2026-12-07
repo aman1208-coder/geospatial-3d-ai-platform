@@ -1,0 +1,20 @@
+# Pinned dependencies for /services/ml-routing
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.4
+pydantic-settings==2.7.0
+numpy==1.26.4
+pandas==2.2.3
+scikit-learn==1.5.2
+torch==2.5.1
+xgboost==2.1.3
+mlflow==2.19.0
+networkx==3.4.2
+shapely==2.0.6
+redis==5.2.1
+httpx==0.28.1
+
+# Dev / CI
+pytest==8.3.4
+pytest-asyncio==0.25.0
+ruff==0.8.4

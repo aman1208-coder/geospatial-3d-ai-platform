@@ -1,0 +1,97 @@
+"""Validated configuration for the Phase 1 API Gateway."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_PLACEHOLDER_PREFIXES = ("replace_with_", "changeme_")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=("../../.env", ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    environment: Literal["development", "staging", "production", "test"] = "development"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    api_gateway_port: int = 8000
+    cors_origins: str = "http://localhost:3000"
+
+    # PostgreSQL + PostGIS (Authoritative Source of Truth)
+    database_url: str = "postgresql+asyncpg://geo_admin:changeme_local_postgis_pwd@localhost:5432/geospatial_platform"
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    db_connect_timeout_seconds: float = 5.0
+
+    # Elasticsearch (Search & Geo Indexing)
+    elasticsearch_host: str = "http://localhost:9200"
+    elasticsearch_user: str | None = None
+    elasticsearch_password: str | None = None
+    elasticsearch_index_prefix: str = "geo_platform"
+    elasticsearch_timeout_seconds: float = 5.0
+
+    # Redis (TTL Cache & Token Revocation)
+    redis_url: str = "redis://localhost:6379/0"
+    redis_socket_timeout_seconds: float = 2.0
+    cache_default_ttl_seconds: int = 120
+    cache_search_ttl_seconds: int = 60
+    cache_route_ttl_seconds: int = 300
+
+    # JWT & RBAC Security
+    jwt_secret_key: str = "replace_with_256bit_hex_secret_in_local_env_0000000000000000"
+    jwt_refresh_secret_key: str = "replace_with_256bit_refresh_secret_in_local_env_000000000000"
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = 30
+    jwt_refresh_token_expire_days: int = 7
+
+    # Routing Engine (OSRM + Explicit Local Dev Mock Fallback)
+    routing_provider: Literal["osrm", "mock"] = "osrm"
+    osrm_base_url: str = "http://localhost:5001"
+    osrm_timeout_seconds: float = 5.0
+    routing_allow_dev_mock: bool = True
+
+    # Circuit Breaker Thresholds
+    circuit_breaker_failure_threshold: int = 3
+    circuit_breaker_recovery_seconds: float = 30.0
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def features_index_alias(self) -> str:
+        return f"{self.elasticsearch_index_prefix}_features"
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        if self.environment in ("staging", "production"):
+            for field_name, secret_val in (
+                ("JWT_SECRET_KEY", self.jwt_secret_key),
+                ("JWT_REFRESH_SECRET_KEY", self.jwt_refresh_secret_key),
+            ):
+                if len(secret_val) < 32 or secret_val.startswith(_PLACEHOLDER_PREFIXES):
+                    raise ValueError(
+                        f"{field_name} must be a non-placeholder secret of at least 32 characters "
+                        f"in {self.environment} environment."
+                    )
+            if self.jwt_secret_key == self.jwt_refresh_secret_key:
+                raise ValueError(
+                    "JWT_SECRET_KEY and JWT_REFRESH_SECRET_KEY must differ in staging/production."
+                )
+            if self.routing_allow_dev_mock or self.routing_provider == "mock":
+                raise ValueError(
+                    "Mock routing adapter cannot be enabled in staging/production environments."
+                )
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()
