@@ -1,0 +1,21 @@
+{
+  "taxonomy_version": "1.0.0",
+  "detection_classes": [
+    "vehicle",
+    "person",
+    "building",
+    "road_infrastructure",
+    "aircraft",
+    "vessel",
+    "obstacle"
+  ],
+  "segmentation_classes": [
+    "background",
+    "road",
+    "building",
+    "vegetation",
+    "water",
+    "vehicle",
+    "bare_ground"
+  ]
+}

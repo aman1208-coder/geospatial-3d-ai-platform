@@ -247,3 +247,110 @@ export interface JobProgressWsEvent {
   error_message: string | null;
   updated_at: string;
 }
+
+export type VisionTask = "detect" | "segment" | "depth";
+
+export interface VisionModelTrace {
+  task: VisionTask;
+  model_id: string;
+  model_version: string;
+  weights_sha256: string;
+  weights_source: string;
+  license: string;
+  backend: "onnxruntime" | "pytorch";
+  device: string;
+  preprocessing_hash: string;
+  is_mock: boolean;
+  cached: boolean;
+  inference_ms: number;
+}
+
+export interface VisionDetectionItem {
+  class_id: number;
+  class_name: string;
+  confidence: number;
+  bbox_px: { x1: number; y1: number; x2: number; y2: number };
+  bbox_norm: { x1: number; y1: number; x2: number; y2: number };
+}
+
+export interface VisionDetectionResponse {
+  image_width: number;
+  image_height: number;
+  input_sha256: string;
+  confidence_threshold: number;
+  iou_threshold: number;
+  count: number;
+  detections: VisionDetectionItem[];
+  model_trace: VisionModelTrace;
+  warning: string | null;
+}
+
+export interface VisionSegmentationClassItem {
+  class_id: number;
+  class_name: string;
+  pixel_count: number;
+  area_ratio: number;
+}
+
+export interface VisionSegmentationResponse {
+  image_width: number;
+  image_height: number;
+  input_sha256: string;
+  dominant_class: string;
+  classes: VisionSegmentationClassItem[];
+  mask_downsampled_shape: number[];
+  mask_downsampled: number[][];
+  model_trace: VisionModelTrace;
+  warning: string | null;
+}
+
+export interface VisionDepthResponse {
+  image_width: number;
+  image_height: number;
+  input_sha256: string;
+  stats: {
+    min_depth: number;
+    max_depth: number;
+    mean_depth: number;
+    median_depth: number;
+    p95_depth: number;
+    unit: string;
+  };
+  grid_shape: number[];
+  depth_grid: number[][];
+  preview_png_base64: string | null;
+  model_trace: VisionModelTrace;
+  warning: string | null;
+}
+
+export interface VisionClusterMetricsResponse {
+  load_balancer: {
+    strategy: string;
+    total_workers: number;
+    healthy_workers: number;
+    workers: Array<{
+      base_url: string;
+      inflight: number;
+      ewma_latency_ms: number;
+      total_requests: number;
+      total_failures: number;
+    }>;
+  };
+  worker_telemetry: Array<{
+    worker_url: string;
+    status: string;
+    telemetry?: {
+      cache: { hits: number; misses: number; hit_ratio: number };
+      tasks: Record<
+        string,
+        {
+          requests_total: number;
+          errors_total: number;
+          p50_ms: number;
+          p95_ms: number;
+          p99_ms: number;
+        }
+      >;
+    };
+  }>;
+}

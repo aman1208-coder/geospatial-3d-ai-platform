@@ -134,6 +134,9 @@ services:
       CDN_PUBLIC_BASE_URL: ${CDN_PUBLIC_BASE_URL:-}
       UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-262144000}
       UPLOAD_RATE_LIMIT_PER_HOUR: ${UPLOAD_RATE_LIMIT_PER_HOUR:-10}
+      INFERENCE_CV_UPSTREAMS: ${INFERENCE_CV_DOCKER_UPSTREAMS:-http://inference-cv:8001}
+      VISION_MAX_IMAGE_BYTES: ${VISION_MAX_IMAGE_BYTES:-15728640}
+      VISION_RATE_LIMIT_PER_MINUTE: ${VISION_RATE_LIMIT_PER_MINUTE:-60}
     ports:
       - "${API_GATEWAY_PORT:-8000}:8000"
     depends_on:
@@ -240,10 +243,49 @@ services:
     container_name: geo-inference-cv
     restart: unless-stopped
     environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
       COMPUTE_DEVICE: ${COMPUTE_DEVICE:-cpu}
       ONNX_EXECUTION_PROVIDER: ${ONNX_EXECUTION_PROVIDER:-CPUExecutionProvider}
+      MODEL_CACHE_DIR: /models
+      ALLOW_SYNTHETIC_WEIGHTS_FALLBACK: ${ALLOW_SYNTHETIC_WEIGHTS_FALLBACK:-true}
+      REDIS_URL: redis://redis:6379/0
+      INFERENCE_CACHE_TTL_SECONDS: ${INFERENCE_CACHE_TTL_SECONDS:-600}
     ports:
       - "${INFERENCE_CV_PORT:-8001}:8001"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - geo-net
+
+  # Isolated GPU Computer Vision Worker (activate explicitly via `--profile gpu` on NVIDIA hosts)
+  inference-cv-gpu:
+    build:
+      context: ../..
+      dockerfile: infra/docker/inference-cv.gpu.Dockerfile
+    container_name: geo-inference-cv-gpu
+    profiles: ["gpu"]
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      COMPUTE_DEVICE: cuda
+      ONNX_EXECUTION_PROVIDER: CUDAExecutionProvider
+      MODEL_CACHE_DIR: /models
+      ALLOW_SYNTHETIC_WEIGHTS_FALLBACK: "false"
+      REDIS_URL: redis://redis:6379/0
+      INFERENCE_CACHE_TTL_SECONDS: ${INFERENCE_CACHE_TTL_SECONDS:-600}
+    volumes:
+      - ./volumes/models:/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    depends_on:
+      redis:
+        condition: service_healthy
     networks:
       - geo-net
 

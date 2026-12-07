@@ -13,6 +13,7 @@ from app.clients.es_client import es_search_manager
 from app.clients.queue_client import job_queue_publisher
 from app.clients.redis_client import cache_manager
 from app.clients.routing.osrm_adapter import osrm_routing_adapter
+from app.clients.vision_pool import vision_worker_pool
 from app.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import RequestCorrelationMiddleware, configure_logging
@@ -24,6 +25,7 @@ configure_logging(settings.log_level)
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     yield
+    await vision_worker_pool.close()
     await job_queue_publisher.close()
     await osrm_routing_adapter.close()
     await es_search_manager.close()
@@ -49,7 +51,7 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
-        expose_headers=["X-Request-ID"],
+        expose_headers=["X-Request-ID", "X-CV-Worker"],
     )
 
     register_exception_handlers(application)

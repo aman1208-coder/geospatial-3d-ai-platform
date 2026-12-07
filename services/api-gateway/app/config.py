@@ -79,6 +79,12 @@ class Settings(BaseSettings):
     osrm_timeout_seconds: float = 5.0
     routing_allow_dev_mock: bool = True
 
+    # Phase 3 Computer Vision Worker Pool (Decoupled HTTP Inference Cluster)
+    inference_cv_upstreams: str = "http://localhost:8001"
+    inference_cv_timeout_seconds: float = 15.0
+    vision_max_image_bytes: int = 15 * 1024 * 1024  # 15 MiB
+    vision_rate_limit_per_minute: int = 60
+
     # Circuit Breaker Thresholds
     circuit_breaker_failure_threshold: int = 3
     circuit_breaker_recovery_seconds: float = 30.0
@@ -86,6 +92,11 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def cv_upstream_list(self) -> list[str]:
+        urls = [u.strip().rstrip("/") for u in self.inference_cv_upstreams.split(",") if u.strip()]
+        return urls or ["http://localhost:8001"]
 
     @property
     def features_index_alias(self) -> str:
