@@ -63,7 +63,7 @@ services:
       - geo-net
 
   minio:
-    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
+    image: pgsty/minio:latest
     container_name: geo-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -139,6 +139,8 @@ services:
       VISION_RATE_LIMIT_PER_MINUTE: ${VISION_RATE_LIMIT_PER_MINUTE:-60}
       ML_ROUTING_URL: ${ML_ROUTING_DOCKER_URL:-http://ml-routing:8002}
       ML_ROUTING_TIMEOUT_SECONDS: ${ML_ROUTING_TIMEOUT_SECONDS:-4.0}
+      MCP_AGENT_URL: ${MCP_AGENT_DOCKER_URL:-http://mcp-agent:8003}
+      MCP_AGENT_TIMEOUT_SECONDS: ${MCP_AGENT_TIMEOUT_SECONDS:-40.0}
     ports:
       - "${API_GATEWAY_PORT:-8000}:8000"
     depends_on:
@@ -332,8 +334,19 @@ services:
     container_name: geo-mcp-agent
     restart: unless-stopped
     environment:
+      ENVIRONMENT: ${MCP_AGENT_ENVIRONMENT:-development}
       ELASTICSEARCH_HOST: http://elasticsearch:9200
       REDIS_URL: redis://redis:6379/0
+      GATEWAY_BASE_URL: ${MCP_AGENT_GATEWAY_URL:-http://api-gateway:8000}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-llama3.1}
+      ALLOW_MOCK_LLM: ${ALLOW_MOCK_LLM:-true}
+      USE_IN_MEMORY_STATE: "false"
+      RATE_LIMIT_PER_MINUTE: ${AGENT_RATE_LIMIT_PER_MINUTE:-30}
+      CONFIRMATION_TTL_SECONDS: ${AGENT_CONFIRMATION_TTL_SECONDS:-300}
+    volumes:
+      - mcp_agent_rag_index:/data/rag_index
     ports:
       - "${MCP_AGENT_PORT:-8003}:8003"
     depends_on:
@@ -349,6 +362,7 @@ volumes:
   elasticsearch_data:
   redis_data:
   minio_data:
+  mcp_agent_rag_index:
 
 networks:
   geo-net:

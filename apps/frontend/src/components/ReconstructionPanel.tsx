@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState, type FormEvent } from "react";
 import {
   useCancelJobMutation,
@@ -9,9 +10,20 @@ import {
   useJobSignedAssetsQuery,
   useMyJobsQuery,
 } from "@/hooks/use-3dgs-jobs";
+import { pickViewableAsset } from "@/lib/splat-viewer-utils";
 import { isTerminalJobStatus, validateClientZipSelection } from "@/lib/ws-client";
 import { canPublishPublicFeatures, useAuthStore } from "@/store/auth-store";
 import type { FeatureVisibility } from "@/types/api";
+
+// WebGL/Three.js must never run during SSR: load the viewer client-side only.
+const SplatViewer = dynamic(() => import("./SplatViewer"), {
+  ssr: false,
+  loading: () => (
+    <div className="rounded border border-slate-800 bg-slate-950 p-3 text-[11px] text-slate-400">
+      Preparing 3D viewer…
+    </div>
+  ),
+});
 
 export function ReconstructionPanel() {
   const user = useAuthStore((s) => s.user);
@@ -25,6 +37,7 @@ export function ReconstructionPanel() {
   );
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [viewerOpenFor, setViewerOpenFor] = useState<string | null>(null);
 
   const jobsQuery = useMyJobsQuery();
   const createMutation = useCreateJobMutation();
@@ -222,6 +235,27 @@ export function ReconstructionPanel() {
                   </span>
                 </a>
               ))}
+              {(() => {
+                const viewable = pickViewableAsset(assetsQuery.data.assets);
+                if (!viewable) return null;
+                // Opt-in: artifacts can be large, so never auto-download for the preview.
+                return viewerOpenFor === `${activeJob.id}:${viewable.asset.id}` ? (
+                  <SplatViewer
+                    key={viewable.asset.id}
+                    url={viewable.asset.download_url}
+                    format={viewable.format}
+                    label={activeJob.name}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setViewerOpenFor(`${activeJob.id}:${viewable.asset.id}`)}
+                    className="w-full rounded border border-sky-700/70 bg-sky-950/40 py-1.5 text-[11px] font-medium text-sky-200 hover:bg-sky-900/40"
+                  >
+                    Open interactive 3D viewer (.{viewable.format})
+                  </button>
+                );
+              })()}
             </div>
           )}
         </div>

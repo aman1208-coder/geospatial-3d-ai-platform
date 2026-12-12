@@ -87,3 +87,6 @@ minio_data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Phase 5 local RAG index
+.rag_index/

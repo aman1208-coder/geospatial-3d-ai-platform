@@ -377,3 +377,47 @@ export interface VisionClusterMetricsResponse {
     };
   }>;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 5: AI Assistant (MCP agent) contracts
+// ---------------------------------------------------------------------------
+
+export interface AgentCitation {
+  file_path: string;
+  section_heading: string;
+  chunk_id: string;
+  score: number;
+  doc_sha256: string;
+  snippet: string;
+}
+
+export interface AgentToolTrace {
+  name: string;
+  ok: boolean;
+  kind: "read" | "write" | "unknown";
+}
+
+export interface AgentConfirmation {
+  action_id: string;
+  tool: "create_geo_feature" | "submit_3dgs_job";
+  arguments: Record<string, unknown>;
+  confirmation_token: string;
+  expires_at: number;
+  requires_file: boolean;
+}
+
+export interface AgentChatResponse {
+  answer: string;
+  citations: AgentCitation[];
+  tool_calls: AgentToolTrace[];
+  confirmation: AgentConfirmation | null;
+  blocked: boolean;
+  llm: string;
+}
+
+export interface AgentConfirmResponse {
+  action_id: string;
+  tool: string;
+  status: "executed" | "rejected";
+  result: Record<string, unknown> | null;
+}

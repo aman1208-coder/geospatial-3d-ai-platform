@@ -89,6 +89,10 @@ class Settings(BaseSettings):
     ml_routing_url: str = "http://localhost:8002"
     ml_routing_timeout_seconds: float = 4.0
 
+    # Phase 5 MCP Agent (additive proxy target; caller JWT is forwarded, never replaced)
+    mcp_agent_url: str = "http://localhost:8003"
+    mcp_agent_timeout_seconds: float = 40.0
+
     # Circuit Breaker Thresholds
     circuit_breaker_failure_threshold: int = 3
     circuit_breaker_recovery_seconds: float = 30.0

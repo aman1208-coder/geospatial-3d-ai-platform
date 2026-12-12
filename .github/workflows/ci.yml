@@ -46,6 +46,14 @@ jobs:
       - name: Run unit tests
         run: pytest -q
 
+      - name: Run Phase 5 offline RAG ingest smoke (mcp-agent only, no network embeddings)
+        if: matrix.service == 'mcp-agent'
+        env:
+          RAG_DOCS_ROOT: ../..
+          RAG_INDEX_DIR: /tmp/ci-rag-index
+        run: |
+          python -c "from agent.rag.pipeline import RagPipeline; from agent.rag.store import VectorStore; p = RagPipeline(VectorStore('/tmp/ci-rag-index'), '../..', 900, 120); r = p.ingest(); assert r['chunks_total'] > 0, r; hits = p.retrieve('smart routing fallback', 3, 0.0); assert hits and hits[0].chunk_id, hits; print(r['documents_total'], 'docs', r['chunks_total'], 'chunks')"
+
       - name: Run Phase 4 Model CI/CD Promotion Gate (ml-routing only)
         if: matrix.service == 'ml-routing'
         run: |
