@@ -4,6 +4,18 @@ Full-stack, security-first geospatial intelligence monorepo separating CPU-bound
 
 ---
 
+## Platform Screenshots
+
+| Geospatial Features (PostGIS + MapLibre) | Smart Routing & Honest Fallback Trace |
+| :---: | :---: |
+| ![Geospatial Features Map](docs/screenshots/01-geospatial-map-features.png) | ![Smart Routing Trace](docs/screenshots/02-smart-routing-trace.png) |
+| **3DGS Asynchronous Pipeline & Point-Cloud Orbit** | **Computer Vision (Depth Anything V2 & ModelTrace)** |
+| ![3DGS Orbit Preview](docs/screenshots/03-3dgs-orbit-preview.png) | ![Vision Depth Trace](docs/screenshots/04-vision-depth-trace.png) |
+| **AI Copilot (`::geography` PostGIS SQL & RBAC Guard)** | **`GeoAdapt-Qwen3.5-4B` Single-GPU Eval (`N = 121`)** |
+| ![Copilot SQL and Security](docs/screenshots/05-copilot-sql-and-security.png) | ![GeoAdapt N=121 Benchmarks](docs/screenshots/06-geoadapt-benchmarks-n121.png) |
+
+---
+
 ## Architecture Overview
 
 ```mermaid
