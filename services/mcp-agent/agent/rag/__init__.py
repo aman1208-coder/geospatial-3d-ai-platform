@@ -1,1 +1,1 @@
-"""Placeholder package for geospatial RAG retrieval and context assembly."""
+"""Approved-docs RAG pipeline: provenance-preserving corpus chunking and hybrid retrieval."""

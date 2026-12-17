@@ -10,6 +10,7 @@ from app import __version__
 from app.api.v1 import health
 from app.api.v1.router import api_v1_router
 from app.clients.es_client import es_search_manager
+from app.clients.mcp_agent_client import mcp_agent_client
 from app.clients.queue_client import job_queue_publisher
 from app.clients.redis_client import cache_manager
 from app.clients.routing.osrm_adapter import osrm_routing_adapter
@@ -26,6 +27,7 @@ configure_logging(settings.log_level)
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     yield
+    await mcp_agent_client.close()
     await smart_routing_client.close()
     await vision_worker_pool.close()
     await job_queue_publisher.close()

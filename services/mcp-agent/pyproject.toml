@@ -25,6 +25,7 @@ dev = [
     "pytest==8.3.4",
     "pytest-asyncio==0.25.0",
     "ruff==0.8.4",
+    "fakeredis==2.26.2",
 ]
 
 [tool.setuptools.packages.find]
@@ -33,6 +34,7 @@ include = ["agent*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
 
@@ -42,3 +44,11 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Header",
+    "fastapi.Body",
+]
