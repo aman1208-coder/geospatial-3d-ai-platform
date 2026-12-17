@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { SplatPreviewCanvas } from "@/components/SplatPreviewCanvas";
 import {
   useCancelJobMutation,
   useCreateJobMutation,
@@ -9,6 +10,7 @@ import {
   useJobSignedAssetsQuery,
   useMyJobsQuery,
 } from "@/hooks/use-3dgs-jobs";
+import { parseSplatBinaryBuffer, type Point3D } from "@/lib/agent-utils";
 import { isTerminalJobStatus, validateClientZipSelection } from "@/lib/ws-client";
 import { canPublishPublicFeatures, useAuthStore } from "@/store/auth-store";
 import type { FeatureVisibility } from "@/types/api";
@@ -25,6 +27,12 @@ export function ReconstructionPanel() {
   );
   const [formError, setFormError] = useState<string | null>(null);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [loadedCloud, setLoadedCloud] = useState<{
+    points: Point3D[];
+    label: string;
+    isMock: boolean;
+  } | null>(null);
+  const [previewErr, setPreviewErr] = useState<string | null>(null);
 
   const jobsQuery = useMyJobsQuery();
   const createMutation = useCreateJobMutation();
@@ -45,10 +53,38 @@ export function ReconstructionPanel() {
 
   if (!user) {
     return (
-      <div className="rounded border border-slate-800 bg-slate-950 p-3 text-slate-400">
-        Sign in to upload multi-view image archives and run asynchronous 3D Gaussian Splatting jobs.
+      <div className="space-y-3">
+        <div className="rounded border border-slate-800 bg-slate-950 p-3 text-slate-400">
+          Sign in to upload multi-view image archives and run asynchronous 3D Gaussian Splatting jobs.
+        </div>
+        <SplatPreviewCanvas
+          sourceLabel="Sample Corridor Cloud (Demo)"
+          isMock={true}
+        />
       </div>
     );
+  }
+
+  async function handleLoadSplatPreview(downloadUrl: string, jobName: string, isMockJob: boolean) {
+    setPreviewErr(null);
+    try {
+      const resp = await fetch(downloadUrl);
+      if (!resp.ok) {
+        throw new Error(`HTTP ${resp.status} loading .splat asset`);
+      }
+      const buf = await resp.arrayBuffer();
+      const pts = parseSplatBinaryBuffer(buf);
+      if (pts.length === 0) {
+        throw new Error("No valid 32-byte Gaussian splat records found.");
+      }
+      setLoadedCloud({
+        points: pts,
+        label: `${jobName} (.splat)`,
+        isMock: isMockJob,
+      });
+    } catch (err) {
+      setPreviewErr(err instanceof Error ? err.message : "Failed to preview .splat.");
+    }
   }
 
   async function handleUpload(ev: FormEvent) {
@@ -203,29 +239,56 @@ export function ReconstructionPanel() {
                 3DGS Output Artifacts ({assetsQuery.data.visibility})
               </div>
               {assetsQuery.data.assets.map((asset) => (
-                <a
+                <div
                   key={asset.id}
-                  href={asset.download_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-between rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-[11px] text-sky-300 hover:border-sky-600"
+                  className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-[11px]"
                 >
-                  <span>
+                  <a
+                    href={asset.download_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex-1 text-sky-300 hover:underline"
+                  >
                     .{asset.artifact_type} (
                     {asset.gaussian_count
                       ? `${asset.gaussian_count.toLocaleString()} splats`
                       : `${Math.round(asset.size_bytes / 1024)} KB`}
                     )
-                  </span>
-                  <span className="text-[10px] text-slate-400">
-                    {asset.delivery_mode}
-                  </span>
-                </a>
+                  </a>
+                  {asset.artifact_type === "splat" ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleLoadSplatPreview(
+                          asset.download_url,
+                          activeJob.name,
+                          activeJob.is_mock
+                        )
+                      }
+                      className="rounded bg-sky-600 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-sky-500"
+                    >
+                      Orbit Preview
+                    </button>
+                  ) : (
+                    <span className="text-[10px] text-slate-400">
+                      {asset.delivery_mode}
+                    </span>
+                  )}
+                </div>
               ))}
+              {previewErr && (
+                <div className="text-[10px] text-rose-300">{previewErr}</div>
+              )}
             </div>
           )}
         </div>
       )}
+
+      <SplatPreviewCanvas
+        points={loadedCloud?.points}
+        sourceLabel={loadedCloud?.label ?? "Sample Corridor Cloud (Demo)"}
+        isMock={loadedCloud?.isMock ?? true}
+      />
 
       {jobs.length > 0 && (
         <div className="space-y-1.5">

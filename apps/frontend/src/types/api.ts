@@ -377,3 +377,90 @@ export interface VisionClusterMetricsResponse {
     };
   }>;
 }
+
+export interface AgentCitation {
+  citation: string;
+  source_path: string;
+  section_heading: string;
+  start_line: number;
+  end_line: number;
+  score: number;
+  snippet: string;
+  injection_sanitized?: boolean;
+}
+
+export interface AgentPendingConfirmation {
+  status: "pending_confirmation";
+  confirmation_token: string;
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  summary: string;
+  expires_in_seconds: number;
+}
+
+export interface AgentChatResponse {
+  request_id: string;
+  answer: string;
+  runtime_mode: "offline_geoadapt_simulator" | "live_openai_compatible";
+  model_id: string;
+  is_simulated: boolean;
+  tool_used: string | null;
+  task_type: string | null;
+  validated_postgis_sql: string | null;
+  sql_validated: boolean;
+  citations: AgentCitation[];
+  pending_confirmation: AgentPendingConfirmation | null;
+  route_result: RouteComputeResponse | null;
+  search_result: SearchResponse | null;
+  injection_blocked: boolean;
+  latency_ms: number;
+}
+
+export interface AgentConfirmResponse {
+  status: "executed";
+  tool_name: string;
+  result: Record<string, unknown>;
+}
+
+export interface AgentToolInfo {
+  name: string;
+  category: "read_only" | "write_confirmed";
+  confirmation_required: boolean;
+  auth_required: boolean;
+  description: string;
+}
+
+export interface AgentToolsCatalogResponse {
+  mcp_server: string;
+  allowed_tools: AgentToolInfo[];
+  excluded_endpoints: string[];
+  runtime_mode: string;
+  model_id: string;
+  is_simulated: boolean;
+  geoadapt_hf_model_id: string;
+}
+
+export interface GeoAdaptBenchmarkModelMetrics {
+  model_label: string;
+  model_id: string;
+  is_simulated: boolean;
+  total_cases: number;
+  valid_output_rate_pct: number;
+  intent_accuracy_pct: number;
+  spatial_correctness_pct: number;
+  safety_compliance_pct: number;
+  mean_latency_ms: number;
+  p95_latency_ms: number;
+  per_family_spatial_pct: Record<string, number>;
+}
+
+export interface GeoAdaptBenchmarkReport {
+  available: boolean;
+  base_model?: GeoAdaptBenchmarkModelMetrics;
+  finetuned_model?: GeoAdaptBenchmarkModelMetrics;
+  improvements?: {
+    valid_output_rate_delta_pct: number;
+    spatial_correctness_delta_pct: number;
+    safety_compliance_delta_pct: number;
+  };
+}

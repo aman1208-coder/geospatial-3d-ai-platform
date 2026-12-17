@@ -69,7 +69,7 @@ export function AuthHeaderBar({ readinessStatus }: { readinessStatus?: string })
     <header className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-4 py-2.5">
       <div className="flex items-center gap-3">
         <span className="text-sm font-semibold tracking-tight text-slate-100">
-          Geospatial Mapping, Search &amp; Routing
+          Geospatial Mapping, 3DGS, CV &amp; Copilot
         </span>
         <span
           className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
@@ -79,6 +79,12 @@ export function AuthHeaderBar({ readinessStatus }: { readinessStatus?: string })
           }`}
         >
           Gateway: {readinessStatus ?? "checking"}
+        </span>
+        <span
+          title="Live GPU / OSRM / OpenAI-compat services auto-report honest mock or simulated badges when offline."
+          className="hidden sm:inline-block rounded-full border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[10px] text-slate-300"
+        >
+          Honest Mode Badges Active
         </span>
       </div>
 

@@ -23,6 +23,7 @@ import {
 } from "@/store/auth-store";
 import { useMapStore } from "@/store/map-store";
 import type { FeatureVisibility, RouteObjective, TravelProfile } from "@/types/api";
+import { AgentPanel } from "./AgentPanel";
 import { AuthHeaderBar } from "./AuthHeaderBar";
 import { MapCanvas } from "./MapCanvas";
 import { ReconstructionPanel } from "./ReconstructionPanel";
@@ -223,13 +224,13 @@ export function MapWorkspace() {
       <div className="flex min-h-0 flex-1">
         {/* Left Control Panel */}
         <aside className="flex w-96 flex-col border-r border-slate-800 bg-slate-900">
-          <nav className="grid grid-cols-5 border-b border-slate-800 text-xs font-medium">
-            {(["features", "search", "routing", "3dgs", "vision"] as const).map((tab) => (
+          <nav className="grid grid-cols-6 border-b border-slate-800 text-xs font-medium">
+            {(["features", "search", "routing", "3dgs", "vision", "copilot"] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
                 onClick={() => setActiveTab(tab)}
-                className={`py-2.5 uppercase tracking-wide text-[10px] ${
+                className={`py-2.5 uppercase tracking-wide text-[9px] ${
                   activeTab === tab
                     ? "border-b-2 border-sky-500 text-sky-300 bg-slate-800/50"
                     : "text-slate-400 hover:text-slate-200"
@@ -760,6 +761,9 @@ export function MapWorkspace() {
 
             {/* TAB 5: COMPUTER VISION */}
             {activeTab === "vision" && <VisionPanel />}
+
+            {/* TAB 6: AI COPILOT / MCP AGENT */}
+            {activeTab === "copilot" && <AgentPanel />}
           </div>
         </aside>
 
