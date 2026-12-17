@@ -19,6 +19,10 @@ ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
 COPY services/inference-cv/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir --extra-index-url ${TORCH_INDEX_URL} -r requirements.txt
 
+# OpenCV runtime shared library placed after pip layer to preserve wheel cache
+RUN apt-get update && apt-get install -y --no-install-recommends libgl1 \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY services/inference-cv/ ./
 RUN chown -R appuser:appuser /app
 
