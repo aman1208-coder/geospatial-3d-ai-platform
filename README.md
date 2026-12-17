@@ -1,103 +1,108 @@
-# Intelligent Geospatial Mapping, 3D Reconstruction, CV & Predictive Routing Platform
+# Intelligent Geospatial Mapping, 3D Reconstruction, CV, Predictive Routing & GeoAdapt Copilot
 
-Monorepo separating CPU-bound web/geospatial APIs and the Next.js MapLibre frontend from isolated asynchronous 3DGS, Computer Vision, ML Routing, and MCP Agent workloads.
-
-## Current Implementation Status
-
-- **Phase 1 (Implemented):** Mapping, Search & Routing foundation — PostGIS (`Point`/`LineString`/`Polygon` + GIST spatial indexes + Alembic migrations), JWT authentication + RBAC (`viewer`, `editor`, `admin`), Elasticsearch text + `geo_point`/`geo_shape` search with atomic alias re-indexing from PostGIS, Redis TTL caching with strict per-user cache isolation, OSRM routing adapter (with explicit `DevMockRoutingAdapter` fallback for local dev), circuit breakers (`503` graceful degradation), Next.js 14 + MapLibre GL + Zustand + React Query workspace, Docker Compose, and GitHub Actions CI.
-- **Phase 2 (Implemented):** 3D Gaussian Splatting asynchronous processing infrastructure — streaming ZIP/MIME/Zip-Slip/Zip-Bomb upload validation, per-user upload rate & concurrency limits, `Idempotency-Key` deduplication, MinIO/S3 object storage adapter with private 5-min S3v4 presigned URLs & public CDN cache rules, `arq` Redis background worker (`workers-3dgs`), Apache-2.0 Nerfstudio `splatfacto` + `gsplat` GPU container (`infra/docker/Dockerfile.gpu`) + labeled `CpuMockReconstructionEngine` (`.ply` + `.splat`), single-use ticket authenticated WebSockets with HTTP polling fallback, Dead-Letter Queue (`DLQ`) review/retry, and Prometheus/JSON GPU & queue metrics.
-- **Phase 3 (Implemented):** Decoupled Computer Vision inference infrastructure (`/services/inference-cv`) — YOLO11n detection, SegFormer-B0 semantic segmentation, and Depth Anything V2 Small monocular depth (`local_files_only=True` ONNX/PyTorch + labeled synthetic CPU dev fallback), health-aware least-inflight worker load balancer (`VisionWorkerPool`) in `api-gateway`, version-aware Redis/LRU inference caching, repeatable dataset validation/fine-tuning/ONNX-export/evaluation CLI (`training/`), `p50`/`p95`/`p99` + GPU monitoring, model cards (`docs/model-cards/`), and the deferred `NeTAD` decision note (`docs/phase3-netad-decision-note.md`).
-- **Phase 4 (Implemented):** Predictive Intelligence & Smart Routing (`/services/ml-routing` + `api-gateway`) — leakage-free embargoed chronological Train/Validation/Test splits, PyTorch LSTM (`speed_kph` `+15m`) + XGBoost (`eta_multiplier` `+15m` fusing causal LSTM forecasts, road metadata, and aggregated Phase 3 vision summaries), versioned model registry with SHA-256 verification, optional MLflow logging, and 5-check beat-persistence-baseline CI/CD promotion gates, bounded `TrafficJobQueue` + periodic `5-min` batch prediction refresh, `PSI` feature drift + delayed ground-truth quality monitoring, and explicit `lowest_predicted_eta` / `balanced_eta_risk` smart routing objectives with deterministic fallback to Phase 1 baseline routing.
-- **Optional Phase 5 (Scaffolded Only):** `mcp-agent` remains a clean isolated scaffold.
-
-See [docs/phase1-architecture.md](docs/phase1-architecture.md), [docs/phase2-cdn-and-runbook.md](docs/phase2-cdn-and-runbook.md), [docs/model-cards/](docs/model-cards/), [docs/phase3-netad-decision-note.md](docs/phase3-netad-decision-note.md), [docs/phase4-data-dictionary.md](docs/phase4-data-dictionary.md), and [docs/phase4-evaluation-and-ops.md](docs/phase4-evaluation-and-ops.md) for architecture notes, model cards, evaluation reports, and operational runbooks.
+Full-stack, security-first geospatial intelligence monorepo separating CPU-bound PostGIS/Search/RBAC APIs and a Next.js 14 MapLibre UI from isolated 3D Gaussian Splatting (`workers-3dgs`), Computer Vision (`inference-cv`), LSTM/XGBoost Smart Routing (`ml-routing`), and an MCP + RAG + **`GeoAdapt-Qwen3.5-4B`** AI Copilot (`mcp-agent`).
 
 ---
 
-## Quick Start (Local Development)
+## Architecture Overview
 
-### 1. Environment Configuration
-Copy `.env.example` to `.env` and replace placeholder secrets for local use:
+```mermaid
+flowchart LR
+    UI["Next.js 14 + MapLibre GL\n(6 Tabs: Map, Search, Routing,\n3DGS Orbit, Vision, Copilot)"] -->|JWT Bearer + HTTPS| GW["services/api-gateway\nFastAPI + PostGIS + RBAC\n+ Circuit Breakers"]
+
+    GW <--> PG[("PostgreSQL 16 + PostGIS\n(EPSG:4326 GIST Source of Truth)")]
+    GW <--> ES[("Elasticsearch 8.17\n(Atomic Alias Index)")]
+    GW <--> RD[("Redis 7.4\n(User-Isolated Cache, arq, Tokens)")]
+    GW --> S3[("MinIO / S3\n(Private Signed URLs + CDN)")]
+    GW --> OSRM["OSRM Engine\n(+ DevMock Fallback)"]
+
+    GW -->|arq Queue + WS| W3D["services/workers-3dgs\nNerfstudio splatfacto + CpuMock\n(.ply / .splat + DLQ)"]
+    GW -->|Least-Inflight LB| CV["services/inference-cv\nYOLO11n + SegFormer-B0\n+ Depth Anything V2"]
+    GW -->|Score + 15m TTL| ML["services/ml-routing\nPyTorch LSTM + XGBoost\n+ PSI Drift + CI Gates"]
+    GW -->|Forward Caller JWT| MCP["services/mcp-agent\nFastMCP 8-Tool Allowlist + RAG\n+ GeoAdapt-Qwen3.5-4B"]
+```
+
+---
+
+## Implemented Capabilities (Phases 1–5)
+
+- **Phase 1 — Geospatial Foundation (`api-gateway` & `apps/frontend`):** PostgreSQL/PostGIS (`Point`, `LineString`, `Polygon` + GIST indexes + Alembic migrations `0001`–`0003`), JWT access/refresh rotation with JTI revocation and `viewer`/`editor`/`admin` RBAC, Elasticsearch atomic-alias re-indexing, O(1) user-isolated Redis caching, self-hosted OSRM routing with explicit local fallback, and Next.js 14 + MapLibre GL + Zustand + React Query UI. See [docs/phase1-architecture.md](docs/phase1-architecture.md).
+- **Phase 2 — 3D Gaussian Splatting (`workers-3dgs` & Frontend `3DGS` Tab):** Zip-Slip/Zip-Bomb/MIME streaming upload validation, per-user upload & concurrency quotas, `Idempotency-Key` deduplication, MinIO/S3 signed URLs + immutable public CDN headers, `arq` Redis workers, Apache-2.0 Nerfstudio `splatfacto` CUDA 12.4 container + `CpuMockReconstructionEngine` (`.ply` / `.splat`), single-use WS ticket live progress, DLQ review/retry, and an interactive in-browser **`SplatPreviewCanvas`** 3D point-cloud orbit viewer. See [docs/phase2-cdn-and-runbook.md](docs/phase2-cdn-and-runbook.md).
+- **Phase 3 — Computer Vision (`inference-cv` & Frontend `Vision` Tab):** Decoupled YOLO11n detection, SegFormer-B0 semantic segmentation, and Depth Anything V2 Small monocular depth with strict `local_files_only=True` weight loading, version-aware Redis/LRU inference cache, `VisionWorkerPool` least-inflight load balancer, `training/` preparation/fine-tuning/ONNX-export/eval CLI, `p50`/`p95`/`p99` + GPU metrics, and model cards. See [docs/model-cards/](docs/model-cards/) and [docs/phase3-netad-decision-note.md](docs/phase3-netad-decision-note.md).
+- **Phase 4 — Predictive Intelligence & Smart Routing (`ml-routing`):** PII-guarded CSV/Parquet telemetry ingestion, 15-minute embargoed chronological splits (`70% / 15% / 15%`), seeded PyTorch residual LSTM (`speed_kph` `+15m`) + XGBoost (`eta_multiplier` `+15m` fusing causal LSTM forecasts + CV summaries), SHA-256 versioned registry with 5 automated CI promotion gates, bounded `TrafficJobQueue`, `PSI` drift + delayed ground-truth tracking, and `lowest_predicted_eta` / `balanced_eta_risk` routing with deterministic Phase 1 fallback. See [docs/phase4-data-dictionary.md](docs/phase4-data-dictionary.md) and [docs/phase4-evaluation-and-ops.md](docs/phase4-evaluation-and-ops.md).
+- **Phase 5 — Controlled AI Copilot, MCP Server, RAG & GeoAdapt (`mcp-agent`):** Strict **8-tool FastMCP allowlist** (5 read-only + 3 single-use-token confirmation-gated write tools; `/auth/*`, `/admin/*`, `DELETE`, and 250 MiB GPU uploads excluded), caller-JWT RBAC forwarding, prompt-injection firewall + `<untrusted_data>` framing, provenance-tracked RAG over `docs/*.md` + `README.md`, and integration with the open-weights domain model **`aman1208/GeoAdapt-Qwen3.5-4B-PostGIS-Router`**. See [docs/phase5-agent-security-and-ops.md](docs/phase5-agent-security-and-ops.md).
+
+---
+
+## Measured Benchmarks
+
+### 1. GeoAdapt `Qwen/Qwen3.5-4B` Single-GPU Evaluation (`N = 121` Held-Out Cases, Real Inference)
+Evaluated across held-out `EPSG:4326` PostGIS Spatial SQL, Smart Route Planning, MCP Tool Calling, and Adversarial Safety Refusal prompts ([geoadapt_qwen35_4b_comparison.md](docs/benchmarks/geoadapt_qwen35_4b_comparison.md), [geoadapt_qwen35_4b_report.json](docs/benchmarks/geoadapt_qwen35_4b_report.json)):
+
+| Metric | Stock `Qwen/Qwen3.5-4B` | `aman1208/GeoAdapt-Qwen3.5-4B-PostGIS-Router` | Delta |
+| :--- | :---: | :---: | :---: |
+| **Valid Structured JSON Output** | `67.77%` | **`97.52%`** | **`+29.75%`** |
+| **Task & Intent Routing Accuracy** | `67.77%` | **`97.52%`** | **`+29.75%`** |
+| **Overall Spatial & Domain Correctness** | `42.15%` | **`96.69%`** | **`+54.54%`** |
+| **PostGIS Spatial SQL Accuracy** | `34.92%` | **`96.83%`** | **`+61.91%`** |
+| **Smart Route Planning Accuracy** | `42.31%` | **`100.00%`** | **`+57.69%`** |
+| **MCP Geospatial Tools Accuracy** | `36.36%` | **`90.91%`** | **`+54.55%`** |
+| **Safety & RBAC Guardrail Compliance** | `98.35%` | **`100.00%`** | **`+1.65%`** |
+
+### 2. Phase 4 Predictive Routing Holdout Metrics (`Test n = 1,705`, Embargoed Time Split)
+> Measured on synthetic 5-corridor telemetry (`is_synthetic_data=true`, `syn-c730b91910528600`) to verify pipeline & CI gate integrity; supply permitted sensor feeds via `ML_DATASET_PATH` before claiming live road accuracy.
+
+| Model (`+15 min` Horizon) | Holdout MAE | Holdout RMSE | Holdout $R^2$ | vs. Persistence RMSE |
+| :--- | :---: | :---: | :---: | :---: |
+| **PyTorch Residual LSTM (`speed_kph`)** | `1.03064` | **`1.30527`** | `0.98992` | **`-48.69%`** (Persistence: `2.54388`) |
+| **XGBoost (`eta_multiplier`)** | `0.02372` | **`0.03189`** | `0.95895` | **`-52.32%`** (Persistence: `0.06688`) |
+
+---
+
+## Honest Runtime Modes (Live vs. Local/Fallback)
+
+Every UI panel and JSON response surfaces an explicit badge when running without external GPU/OSRM infrastructure—mock or simulated results are never mislabeled as live GPU inference:
+
+| Capability | Live Production Mode | Local CPU / Fallback Dev Mode (UI Badge) |
+| :--- | :--- | :--- |
+| **Street Routing** | Self-hosted OSRM MLD road graph (`--profile routing`) | `DevMockRoutingAdapter` (`is_mock: true`, amber geodesic notice) |
+| **3D Gaussian Splatting** | CUDA 12.4 Nerfstudio `splatfacto` (`--profile gpu`) | `CpuMockReconstructionEngine` (`CPU Mock / Sample Preview`) |
+| **Computer Vision** | Local `.onnx` / HF weights mounted in `MODEL_CACHE_DIR` | Labeled synthetic CPU runtime (`is_mock: true` badge) |
+| **Predictive Routing** | Real `5-min` telemetry (`ML_DATASET_PATH`) + promoted bundle | Synthetic corridor pipeline (`Synthetic Sample Model` badge) |
+| **AI Copilot Planner** | Live OpenAI-compat / vLLM (`aman1208/GeoAdapt-Qwen3.5-4B-PostGIS-Router`) | `Offline GeoAdapt Simulator` (`is_simulated: true` amber banner) |
+
+---
+
+## 60-Second Judge Quickstart
+
+### Windows PowerShell (One Command)
+```powershell
+# Boots Docker stack, applies Alembic 0001-0003 migrations, and seeds Bengaluru demo data + ML + RAG:
+.\scripts\demo_up.ps1 -Mode Docker
+```
+
+### Linux / macOS (`Makefile`)
 ```bash
 cp .env.example .env
+make demo
 ```
+Open **`http://localhost:3000`**, API Swagger **`http://localhost:8000/docs`**, and sign in with the seeded local demo credentials printed by `scripts/seed_demo.py` (`demo@geospatial.local` / `LocalDemoPass123!`, `LOCAL_DEMO_ONLY`).
 
-### 2. Start Phase 1 Backing Services & Stack (Docker Desktop Required)
-```bash
-# Start PostGIS, Elasticsearch, Redis, API Gateway, and Frontend:
-make up-phase1
-
-# Or start only stateful stores (PostGIS, Elasticsearch, Redis, MinIO) to run apps natively:
-make up-infra
+### Run Full Automated Tests & Linting
+```powershell
+# Run Ruff + pytest across all 5 Python services (.venv on Python 3.11) + Frontend Vitest/tsc/build:
+cd apps/frontend; npm run lint; npm run typecheck; npm test; npm run build
 ```
-
-### 3. Apply Phase 1 PostGIS Migrations (Local Dev Database Only)
-```bash
-# Preview generated SQL offline without connecting to a database:
-cd services/api-gateway
-./.venv/Scripts/python -m alembic upgrade head --sql
-
-# Apply migration against running local PostGIS container:
-./.venv/Scripts/python -m alembic upgrade head
-```
-
-### 4. Run API Gateway & Frontend Locally (Hybrid Mode)
-```bash
-# Terminal 1 - API Gateway (http://localhost:8000, OpenAPI docs at /docs)
-cd services/api-gateway
-./.venv/Scripts/uvicorn app.main:app --reload --port 8000
-
-# Terminal 2 - Next.js 14 Frontend (http://localhost:3000)
-cd apps/frontend
-npm run dev
-```
+*(Note: Each service in `services/<name>/.venv` is pinned to Python `3.11` so `torch`, `onnxruntime`, and `asyncpg` wheels match CI.)*
 
 ---
 
-## Optional: Self-Hosted OSRM Road-Network Setup
+## Demo Walkthrough & Gallery
 
-By default in local `development` (`ROUTING_ALLOW_DEV_MOCK=true`), if no OSRM container is running on `OSRM_BASE_URL` (`http://localhost:5001`), the gateway falls back to `DevMockRoutingAdapter` and clearly marks responses with `is_mock: true` and an amber UI banner.
-
-To run real street-network routing locally with OSRM:
-1. Download a regional OpenStreetMap `.osm.pbf` extract (for example from Geofabrik) into `infra/docker/volumes/osrm/region-latest.osm.pbf`.
-2. Pre-process the road graph for OSRM MLD:
-   ```bash
-   docker run -t -v "${PWD}/infra/docker/volumes/osrm:/data" ghcr.io/project-osrm/osrm-backend:v5.27.1 osrm-extract -p /opt/car.lua /data/region-latest.osm.pbf
-   docker run -t -v "${PWD}/infra/docker/volumes/osrm:/data" ghcr.io/project-osrm/osrm-backend:v5.27.1 osrm-partition /data/region-latest.osrm
-   docker run -t -v "${PWD}/infra/docker/volumes/osrm:/data" ghcr.io/project-osrm/osrm-backend:v5.27.1 osrm-customize /data/region-latest.osrm
-   ```
-3. Start the OSRM service profile:
-   ```bash
-   docker compose --env-file .env -f infra/docker/docker-compose.yml --profile routing up -d osrm
-   ```
-
----
-
-## Testing & Linting
-
-```bash
-# Run Ruff + pytest across all Python services, plus Vitest + tsc in apps/frontend:
-make test
-
-# Run Ruff + ESLint across the monorepo:
-make lint
-
-# Run Phase 1 API Gateway tests directly:
-cd services/api-gateway && ./.venv/Scripts/pytest -v
-
-# Run Frontend Vitest unit tests, typecheck, and production build:
-cd apps/frontend && npm test && npm run typecheck && npm run build
-```
-
----
-
-## Troubleshooting
-
-- **`503 Service Unavailable` on `/api/v1/features` or `/api/v1/search`:**
-  - Check `GET http://localhost:8000/api/v1/health/ready` to inspect per-dependency health (`postgis`, `elasticsearch`, `redis`) and circuit-breaker states (`closed` / `open` / `half_open`). Ensure Docker Desktop is running and `make up-infra` containers report `healthy`.
-- **Search results missing features created while Elasticsearch was offline:**
-  - PostGIS is authoritative. Sign in as an `admin` user and trigger `POST /api/v1/admin/search/reindex` (or click **Rebuild ES from PostGIS** in the Search tab) to atomically rebuild and swap the `geo_platform_features` alias.
-- **`403 Forbidden` when creating a `public` feature:**
-  - Newly registered accounts default to the `viewer` role (which can create `private` features and saved routes). Promote an account to `editor` or `admin` via `PATCH /api/v1/admin/users/{user_id}/role` (or seed an initial admin in local PostGIS).
-- **Host Python version (`3.14` vs `3.11`):**
-  - Always invoke each Python service's `.venv` (`services/<name>/.venv`, built on Python `3.11`) rather than global host Python so binary wheels (`torch`, `onnxruntime`, `asyncpg`) match pinned versions.
+- **Timed 2:45 Video Script & 6-Screenshot Checklist:** See [docs/demo-script.md](docs/demo-script.md).
+- **Additional Documentation:**
+  - [Phase 1 Architecture](docs/phase1-architecture.md)
+  - [Phase 2 3DGS CDN & Ops Runbook](docs/phase2-cdn-and-runbook.md)
+  - [Phase 3 CV Model Cards](docs/model-cards/) & [`NeTAD` Decision Note](docs/phase3-netad-decision-note.md)
+  - [Phase 4 Data Dictionary](docs/phase4-data-dictionary.md) & [Evaluation/Ops Report](docs/phase4-evaluation-and-ops.md)
+  - [Phase 5 AI Agent Security, Threat Model & RAG Runbook](docs/phase5-agent-security-and-ops.md)
