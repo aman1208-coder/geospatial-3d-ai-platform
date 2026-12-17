@@ -13,13 +13,15 @@ endif
 
 PYTHON_SERVICES := services/api-gateway services/workers-3dgs services/inference-cv services/ml-routing services/mcp-agent
 
-.PHONY: help up up-phase1 up-infra down build logs migrate-sql migrate test lint clean
+.PHONY: help up up-phase1 up-infra down build logs migrate-sql migrate seed-demo demo test lint clean
 
 help: ## Show available monorepo commands
 	@echo "Available targets:"
 	@echo "  make up-phase1   - Start Phase 1 stack (PostGIS, ES, Redis, API Gateway, Frontend)"
 	@echo "  make up-infra    - Start backing stores only (PostGIS, ES, Redis, MinIO)"
 	@echo "  make up          - Start all containers across monorepo"
+	@echo "  make demo        - Boot full stack, migrate DB, and seed Bengaluru demo data"
+	@echo "  make seed-demo   - Seed demo features, ML champion model, and RAG docs"
 	@echo "  make down        - Stop and remove running containers"
 	@echo "  make migrate-sql - Preview Alembic SQL migration offline without connecting to DB"
 	@echo "  make migrate     - Apply Alembic migrations to local development PostGIS"
@@ -49,6 +51,12 @@ migrate-sql: ## Render Phase 1 Alembic SQL offline (safe, read-only)
 
 migrate: ## Run Alembic upgrade head against local development PostGIS
 	cd services/api-gateway && python -m alembic upgrade head
+
+seed-demo: ## Seed demo Bengaluru features, ML champion, and RAG index
+	python scripts/generate_demo_assets.py --check
+	python scripts/seed_demo.py
+
+demo: up migrate seed-demo ## Boot full stack, apply migrations, and seed demo environment
 
 test: ## Run unit test suites across all services and frontend
 	@for svc in $(PYTHON_SERVICES); do \
