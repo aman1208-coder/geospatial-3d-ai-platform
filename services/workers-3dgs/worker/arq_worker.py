@@ -51,6 +51,10 @@ async def heartbeat_tick(ctx: dict[str, Any]) -> None:
     await publish_worker_heartbeat(pubsub_redis)
 
 
+def ping() -> dict[str, str]:
+    return {"status": "ok", "worker": "workers-3dgs", "queue": "arq"}
+
+
 async def health_ping(_ctx: dict[str, Any]) -> dict[str, str]:
     return {"status": "ok", "worker": "workers-3dgs-arq"}
 

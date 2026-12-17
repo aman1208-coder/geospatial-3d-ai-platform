@@ -139,6 +139,8 @@ services:
       VISION_RATE_LIMIT_PER_MINUTE: ${VISION_RATE_LIMIT_PER_MINUTE:-60}
       ML_ROUTING_URL: ${ML_ROUTING_DOCKER_URL:-http://ml-routing:8002}
       ML_ROUTING_TIMEOUT_SECONDS: ${ML_ROUTING_TIMEOUT_SECONDS:-4.0}
+      MCP_AGENT_URL: ${MCP_AGENT_DOCKER_URL:-http://mcp-agent:8003}
+      MCP_AGENT_TIMEOUT_SECONDS: ${MCP_AGENT_TIMEOUT_SECONDS:-20.0}
     ports:
       - "${API_GATEWAY_PORT:-8000}:8000"
     depends_on:
@@ -332,8 +334,22 @@ services:
     container_name: geo-mcp-agent
     restart: unless-stopped
     environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      API_GATEWAY_URL: http://api-gateway:8000
       ELASTICSEARCH_HOST: http://elasticsearch:9200
       REDIS_URL: redis://redis:6379/0
+      APPROVED_CORPUS_ROOT: /app/knowledge
+      LLM_PROVIDER: ${LLM_PROVIDER:-deterministic_local}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-aman1208/GeoAdapt-Qwen3.5-4B-PostGIS-Router}
+      GEOADAPT_HF_MODEL_ID: ${GEOADAPT_HF_MODEL_ID:-aman1208/GeoAdapt-Qwen3.5-4B-PostGIS-Router}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      RAG_MIN_RELEVANCE_SCORE: ${RAG_MIN_RELEVANCE_SCORE:-0.12}
+      AGENT_RATE_LIMIT_PER_MINUTE: ${AGENT_RATE_LIMIT_PER_MINUTE:-30}
+      CONFIRMATION_TTL_SECONDS: ${CONFIRMATION_TTL_SECONDS:-300}
+    volumes:
+      - ../../docs:/app/knowledge/docs:ro
+      - ../../README.md:/app/knowledge/README.md:ro
     ports:
       - "${MCP_AGENT_PORT:-8003}:8003"
     depends_on:

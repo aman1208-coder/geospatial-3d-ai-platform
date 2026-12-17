@@ -1,6 +1,6 @@
 """Baseline scaffold verification test for workers-3dgs."""
 
-from worker.celery_app import ping
+from worker.arq_worker import ping
 
 
 def test_worker_ping_scaffold() -> None:

@@ -202,7 +202,7 @@ async def test_smart_routing_selection_and_deterministic_fallbacks(ctx: TestCont
 
         # 5. User can save a smart route & Admin can query /api/v1/routing/ml-status
         ml_mode["state"] = "healthy"
-        smart_client.breaker.record_success()
+        await smart_client.breaker.record_success()
 
         reg = ctx.client.post(
             "/api/v1/auth/register",
