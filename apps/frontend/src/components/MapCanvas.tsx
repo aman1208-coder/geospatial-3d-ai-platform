@@ -62,14 +62,14 @@ interface MapCanvasProps {
 export function MapCanvas({ features }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const readoutRef = useRef<HTMLSpanElement | null>(null);
   const lastFlyCenterRef = useRef<string>("");
   const lastRouteKeyRef = useRef<string>("");
   const isFirstTabRef = useRef<boolean>(true);
+  const is3DRef = useRef<boolean>(true);
 
-  const [cameraReadout, setCameraReadout] = useState<{ pitch: number; bearing: number }>({
-    pitch: DEFAULT_PITCH,
-    bearing: DEFAULT_BEARING,
-  });
+  // Only flips React state when crossing the 2D/3D threshold (zero per-frame re-renders)
+  const [is3DView, setIs3DView] = useState(true);
 
   const activeTab = useMapStore((s) => s.activeTab);
   const center = useMapStore((s) => s.center);
@@ -96,10 +96,24 @@ export function MapCanvas({ features }: MapCanvasProps) {
       pitch: DEFAULT_PITCH,
       bearing: DEFAULT_BEARING,
       maxPitch: 70,
+      fadeDuration: 120,
       antialias: true,
     });
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+
+    const updateReadout = () => {
+      const pitch = Math.round(map.getPitch());
+      const bearing = Math.round(map.getBearing());
+      if (readoutRef.current) {
+        readoutRef.current.textContent = `${pitch}° / ${bearing}°`;
+      }
+      const next3D = pitch >= 10;
+      if (next3D !== is3DRef.current) {
+        is3DRef.current = next3D;
+        setIs3DView(next3D);
+      }
+    };
 
     const syncBounds = () => {
       const b = map.getBounds();
@@ -110,10 +124,7 @@ export function MapCanvas({ features }: MapCanvasProps) {
         map.getZoom(),
         [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]
       );
-      setCameraReadout({
-        pitch: Math.round(map.getPitch()),
-        bearing: Math.round(map.getBearing()),
-      });
+      updateReadout();
     };
 
     map.on("load", () => {
@@ -148,9 +159,9 @@ export function MapCanvas({ features }: MapCanvasProps) {
         },
         paint: {
           "line-color": "#38bdf8",
-          "line-width": 7,
-          "line-blur": 4,
-          "line-opacity": 0.35,
+          "line-width": 5.5,
+          "line-blur": 3,
+          "line-opacity": 0.34,
         },
       });
 
@@ -176,15 +187,15 @@ export function MapCanvas({ features }: MapCanvasProps) {
         source: "geo-features",
         filter: ["==", ["geometry-type"], "Point"],
         paint: {
-          "circle-radius": 14,
+          "circle-radius": 12,
           "circle-color": [
             "case",
             ["==", ["get", "visibility"], "private"],
             "#f59e0b",
             "#22d3ee",
           ],
-          "circle-blur": 0.75,
-          "circle-opacity": 0.42,
+          "circle-blur": 0.65,
+          "circle-opacity": 0.4,
         },
       });
 
@@ -211,7 +222,7 @@ export function MapCanvas({ features }: MapCanvasProps) {
         data: { type: "FeatureCollection", features: [] },
       });
 
-      // Multi-layer glowing neon route corridor
+      // Tuned glowing neon route corridor (lower overdraw halo + crisp core)
       map.addLayer({
         id: "active-route-halo",
         type: "line",
@@ -227,9 +238,9 @@ export function MapCanvas({ features }: MapCanvasProps) {
             "#f59e0b",
             "#38bdf8",
           ],
-          "line-width": 15,
-          "line-blur": 9,
-          "line-opacity": 0.48,
+          "line-width": 11,
+          "line-blur": 5,
+          "line-opacity": 0.42,
         },
       });
 
@@ -263,15 +274,15 @@ export function MapCanvas({ features }: MapCanvasProps) {
         type: "circle",
         source: "route-pins",
         paint: {
-          "circle-radius": 16,
+          "circle-radius": 13,
           "circle-color": [
             "case",
             ["==", ["get", "pinType"], "origin"],
             "#22c55e",
             "#f43f5e",
           ],
-          "circle-blur": 0.8,
-          "circle-opacity": 0.45,
+          "circle-blur": 0.65,
+          "circle-opacity": 0.42,
         },
       });
 
@@ -302,12 +313,7 @@ export function MapCanvas({ features }: MapCanvasProps) {
       syncBounds();
     });
 
-    map.on("move", () => {
-      setCameraReadout({
-        pitch: Math.round(map.getPitch()),
-        bearing: Math.round(map.getBearing()),
-      });
-    });
+    map.on("move", updateReadout);
     map.on("moveend", syncBounds);
     map.on("click", (ev) => {
       handleMapCoordinateClick({ lon: ev.lngLat.lng, lat: ev.lngLat.lat });
@@ -332,7 +338,7 @@ export function MapCanvas({ features }: MapCanvasProps) {
     map.easeTo({
       pitch: preset.pitch,
       bearing: preset.bearing,
-      duration: prefersReducedMotion() ? 0 : 750,
+      duration: prefersReducedMotion() ? 0 : 550,
       essential: true,
     });
   }, [activeTab]);
@@ -347,7 +353,7 @@ export function MapCanvas({ features }: MapCanvasProps) {
       map.flyTo({
         center: [center.lon, center.lat],
         zoom,
-        duration: prefersReducedMotion() ? 0 : 950,
+        duration: prefersReducedMotion() ? 0 : 750,
         essential: true,
       });
     }
@@ -410,7 +416,7 @@ export function MapCanvas({ features }: MapCanvasProps) {
             pitch: 56,
             bearing: -22,
             maxZoom: 15,
-            duration: prefersReducedMotion() ? 0 : 950,
+            duration: prefersReducedMotion() ? 0 : 750,
           });
         }
       }
@@ -445,7 +451,7 @@ export function MapCanvas({ features }: MapCanvasProps) {
   const applyCameraPreset = useCallback((preset: "2d" | "3d" | "reset") => {
     const map = mapRef.current;
     if (!map) return;
-    const duration = prefersReducedMotion() ? 0 : 750;
+    const duration = prefersReducedMotion() ? 0 : 550;
     if (preset === "2d") {
       map.easeTo({ pitch: 0, bearing: 0, duration, essential: true });
     } else if (preset === "3d") {
@@ -456,7 +462,7 @@ export function MapCanvas({ features }: MapCanvasProps) {
         zoom: DEFAULT_ZOOM,
         pitch: DEFAULT_PITCH,
         bearing: DEFAULT_BEARING,
-        duration: prefersReducedMotion() ? 0 : 950,
+        duration: prefersReducedMotion() ? 0 : 750,
         essential: true,
       });
     }
@@ -466,15 +472,15 @@ export function MapCanvas({ features }: MapCanvasProps) {
     <div className="relative h-full w-full overflow-hidden">
       <div
         ref={containerRef}
-        className={`h-full w-full ${
+        className={`transform-gpu h-full w-full ${
           interactionMode !== "browse" ? "cursor-crosshair" : ""
         }`}
       />
 
-      {/* Atmospheric spatial edge vignette */}
+      {/* Atmospheric spatial edge vignette on promoted GPU layer */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
+        className="pointer-events-none absolute inset-0 transform-gpu"
         style={{
           background:
             "radial-gradient(circle at 60% 50%, rgba(2,6,23,0) 48%, rgba(2,6,23,0.42) 86%, rgba(2,6,23,0.78) 100%)",
@@ -494,15 +500,18 @@ export function MapCanvas({ features }: MapCanvasProps) {
 
       {/* Floating 3D Camera Preset Dock (bottom-right above attribution) */}
       <div className="glass-hud absolute bottom-8 right-3 z-10 flex items-center gap-1 rounded-xl p-1 text-[11px] text-slate-200">
-        <span className="hidden sm:inline-flex items-center gap-1 px-2 text-[10px] font-medium text-slate-400 tabular-nums">
-          {cameraReadout.pitch}° / {cameraReadout.bearing}°
+        <span
+          ref={readoutRef}
+          className="hidden sm:inline-flex items-center gap-1 px-2 text-[10px] font-medium text-slate-400 tabular-nums"
+        >
+          {DEFAULT_PITCH}° / {DEFAULT_BEARING}°
         </span>
         <button
           type="button"
           onClick={() => applyCameraPreset("2d")}
           title="Top-down 2D ortho view"
           className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition-colors ${
-            cameraReadout.pitch < 10
+            !is3DView
               ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
               : "text-slate-300 hover:bg-white/10"
           }`}
@@ -515,7 +524,7 @@ export function MapCanvas({ features }: MapCanvasProps) {
           onClick={() => applyCameraPreset("3d")}
           title="52-degree 3D cinema perspective"
           className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition-colors ${
-            cameraReadout.pitch >= 10
+            is3DView
               ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
               : "text-slate-300 hover:bg-white/10"
           }`}

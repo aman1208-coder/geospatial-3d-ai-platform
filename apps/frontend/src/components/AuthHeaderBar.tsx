@@ -2,6 +2,7 @@
 
 import { Globe2, LogIn, LogOut, ShieldCheck, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { apiFetch, ApiRequestError } from "@/lib/api-client";
 import { useAuthStore } from "@/store/auth-store";
 import type { TokenPairResponse } from "@/types/api";
@@ -134,93 +135,96 @@ export function AuthHeaderBar({ readinessStatus }: { readinessStatus?: string })
         )}
       </div>
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-md">
-          <div className="glass-hud w-full max-w-sm rounded-2xl p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-sm font-semibold tracking-tight text-slate-50">
-                {mode === "login" ? "Sign in" : "Create account"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-slate-100"
-                aria-label="Close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+      {modalOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-md">
+            <div className="glass-hud w-full max-w-sm rounded-2xl p-5">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="text-sm font-semibold tracking-tight text-slate-50">
+                  {mode === "login" ? "Sign in" : "Create account"}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="rounded-lg p-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-slate-100"
+                  aria-label="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
 
-            {errorMsg && (
-              <p className="mb-3 rounded-lg border border-rose-500/40 bg-rose-950/60 p-2 text-xs text-rose-200">
-                {errorMsg}
-              </p>
-            )}
+              {errorMsg && (
+                <p className="mb-3 rounded-lg border border-rose-500/40 bg-rose-950/60 p-2 text-xs text-rose-200">
+                  {errorMsg}
+                </p>
+              )}
 
-            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
-              {mode === "register" && (
+              <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
+                {mode === "register" && (
+                  <div>
+                    <label className="block text-xs text-slate-400">Full Name</label>
+                    <input
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      className="glass-input mt-1 w-full text-xs"
+                    />
+                  </div>
+                )}
                 <div>
-                  <label className="block text-xs text-slate-400">Full Name</label>
+                  <label className="block text-xs text-slate-400">Email</label>
                   <input
+                    type="email"
                     required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                     className="glass-input mt-1 w-full text-xs"
                   />
                 </div>
-              )}
-              <div>
-                <label className="block text-xs text-slate-400">Email</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="glass-input mt-1 w-full text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400">Password (min 8 chars)</label>
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="glass-input mt-1 w-full text-xs"
-                />
-              </div>
+                <div>
+                  <label className="block text-xs text-slate-400">Password (min 8 chars)</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="glass-input mt-1 w-full text-xs"
+                  />
+                </div>
 
-              <button
-                type="submit"
-                disabled={submitting}
-                className="btn-spatial-primary w-full py-2 text-xs"
-              >
-                {submitting
-                  ? "Submitting..."
-                  : mode === "login"
-                    ? "Sign in"
-                    : "Register"}
-              </button>
-            </form>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="btn-spatial-primary w-full py-2 text-xs"
+                >
+                  {submitting
+                    ? "Submitting..."
+                    : mode === "login"
+                      ? "Sign in"
+                      : "Register"}
+                </button>
+              </form>
 
-            <div className="mt-3 text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode(mode === "login" ? "register" : "login");
-                  setErrorMsg(null);
-                }}
-                className="text-xs text-cyan-400 hover:text-cyan-300 hover:underline"
-              >
-                {mode === "login"
-                  ? "Need an account? Register"
-                  : "Already registered? Sign in"}
-              </button>
+              <div className="mt-3 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode(mode === "login" ? "register" : "login");
+                    setErrorMsg(null);
+                  }}
+                  className="text-xs text-cyan-400 hover:text-cyan-300 hover:underline"
+                >
+                  {mode === "login"
+                    ? "Need an account? Register"
+                    : "Already registered? Sign in"}
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </header>
   );
 }

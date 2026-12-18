@@ -245,7 +245,7 @@ export function MapWorkspace() {
       </section>
 
       {/* Floating Top Spatial Glass Header */}
-      <div className="pointer-events-none absolute left-3 right-3 top-3 z-20 space-y-2">
+      <div className="pointer-events-none absolute left-3 right-3 top-3 z-20 transform-gpu space-y-2">
         <div className="pointer-events-auto">
           <AuthHeaderBar readinessStatus={readinessQuery.data?.status} />
         </div>
@@ -259,7 +259,7 @@ export function MapWorkspace() {
       </div>
 
       {/* Floating Left Tactile Spatial Dock & Glass Inspector HUD */}
-      <aside className="pointer-events-none absolute bottom-3 left-3 top-[4.5rem] z-10 flex w-[410px] max-w-[calc(100vw-1.5rem)] flex-col gap-2.5">
+      <aside className="pointer-events-none absolute bottom-3 left-3 top-[4.5rem] z-10 flex w-[410px] max-w-[calc(100vw-1.5rem)] transform-gpu flex-col gap-2.5">
         {/* Tactile 6-Tab Dock */}
         <nav className="glass-hud pointer-events-auto grid grid-cols-6 gap-1 rounded-2xl p-1.5">
           {HUD_TABS.map(({ id, label, Icon }) => {
@@ -269,7 +269,7 @@ export function MapWorkspace() {
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className={`group flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 transition-all duration-200 ${
+                className={`group flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 transition-colors duration-150 ${
                   isActive
                     ? "border border-cyan-400/40 bg-gradient-to-b from-cyan-500/20 to-indigo-500/15 text-cyan-200 shadow-[0_0_18px_-6px_rgba(34,211,238,0.65)]"
                     : "border border-transparent text-slate-400 hover:bg-white/5 hover:text-slate-100"

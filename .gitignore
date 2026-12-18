@@ -87,3 +87,6 @@ minio_data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Demo Video Artifacts (local only, never commit large media)
+artifacts/demo/

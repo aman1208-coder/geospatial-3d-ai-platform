@@ -1,7 +1,7 @@
 "use client";
 
 import { Minus, Orbit, Pause, Plus, RotateCcw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { buildDemoPointCloud, type Point3D } from "@/lib/agent-utils";
 
 interface SplatPreviewCanvasProps {
@@ -10,9 +10,84 @@ interface SplatPreviewCanvasProps {
   isMock?: boolean;
 }
 
+const LOGICAL_WIDTH = 360;
+const LOGICAL_HEIGHT = 215;
 const DEFAULT_YAW = 0.55;
 const DEFAULT_PITCH = 0.34;
 const DEFAULT_ZOOM = 1.0;
+
+interface PreparedCloud {
+  count: number;
+  x: Float32Array;
+  y: Float32Array;
+  z: Float32Array;
+  coreStyles: string[];
+  haloStyles: string[];
+  // Reusable scratch buffers to eliminate per-frame heap allocations
+  projX: Float32Array;
+  projY: Float32Array;
+  projZ: Float32Array;
+  projSize: Float32Array;
+  order: Int32Array;
+}
+
+function buildPreparedCloud(cloud: Point3D[]): PreparedCloud {
+  const n = cloud.length;
+  let minX = Infinity,
+    maxX = -Infinity,
+    minY = Infinity,
+    maxY = -Infinity,
+    minZ = Infinity,
+    maxZ = -Infinity;
+
+  for (let i = 0; i < n; i++) {
+    const p = cloud[i];
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const cz = (minZ + maxZ) / 2;
+  const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 0.001);
+  const inv = 2.2 / span;
+
+  const x = new Float32Array(n);
+  const y = new Float32Array(n);
+  const z = new Float32Array(n);
+  const coreStyles = new Array<string>(n);
+  const haloStyles = new Array<string>(n);
+
+  for (let i = 0; i < n; i++) {
+    const p = cloud[i];
+    x[i] = (p.x - cx) * inv;
+    y[i] = (p.y - cy) * inv;
+    z[i] = (p.z - cz) * inv;
+    const r = Math.min(255, Math.round(p.r));
+    const g = Math.min(255, Math.round(p.g));
+    const b = Math.min(255, Math.round(p.b));
+    coreStyles[i] = `rgb(${r},${g},${b})`;
+    haloStyles[i] = `rgba(${r},${g},${b},0.22)`;
+  }
+
+  return {
+    count: n,
+    x,
+    y,
+    z,
+    coreStyles,
+    haloStyles,
+    projX: new Float32Array(n),
+    projY: new Float32Array(n),
+    projZ: new Float32Array(n),
+    projSize: new Float32Array(n),
+    order: new Int32Array(n),
+  };
+}
 
 export function SplatPreviewCanvas({
   points,
@@ -20,108 +95,55 @@ export function SplatPreviewCanvas({
   isMock = true,
 }: SplatPreviewCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [yaw, setYaw] = useState(DEFAULT_YAW);
-  const [pitch, setPitch] = useState(DEFAULT_PITCH);
-  const [zoomScale, setZoomScale] = useState(DEFAULT_ZOOM);
-  const [autoRotate, setAutoRotate] = useState(true);
+  const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const dprRef = useRef<number>(1);
+  const yawRef = useRef<number>(DEFAULT_YAW);
+  const pitchRef = useRef<number>(DEFAULT_PITCH);
+  const zoomRef = useRef<number>(DEFAULT_ZOOM);
+  const autoRotateRef = useRef<boolean>(true);
+  const rafIdRef = useRef<number | null>(null);
   const draggingRef = useRef<{ x: number; y: number } | null>(null);
+
+  const [autoRotate, setAutoRotate] = useState(true);
 
   const cloud = useMemo(
     () => (points && points.length > 0 ? points : buildDemoPointCloud(640)),
     [points]
   );
 
-  // Normalize cloud bounds to centered unit radius for clean orbit camera
-  const normalized = useMemo(() => {
-    let minX = Infinity,
-      maxX = -Infinity,
-      minY = Infinity,
-      maxY = -Infinity,
-      minZ = Infinity,
-      maxZ = -Infinity;
-    for (const p of cloud) {
-      if (p.x < minX) minX = p.x;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.y > maxY) maxY = p.y;
-      if (p.z < minZ) minZ = p.z;
-      if (p.z > maxZ) maxZ = p.z;
-    }
-    const cx = (minX + maxX) / 2;
-    const cy = (minY + maxY) / 2;
-    const cz = (minZ + maxZ) / 2;
-    const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 0.001);
-    const inv = 2.2 / span;
-    return cloud.map((p) => ({
-      x: (p.x - cx) * inv,
-      y: (p.y - cy) * inv,
-      z: (p.z - cz) * inv,
-      r: p.r,
-      g: p.g,
-      b: p.b,
-    }));
-  }, [cloud]);
+  const prepared = useMemo(() => buildPreparedCloud(cloud), [cloud]);
 
-  useEffect(() => {
-    if (!autoRotate) {
-      return;
-    }
-    if (
-      typeof window !== "undefined" &&
-      window.matchMedia &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setYaw((prev) => prev + 0.025);
-    }, 45);
-    return () => window.clearInterval(timer);
-  }, [autoRotate]);
-
-  useEffect(() => {
+  const drawFrame = useCallback(() => {
     const canvas = canvasRef.current;
-    if (!canvas) {
-      return;
-    }
+    if (!canvas) return;
     const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      return;
+    if (!ctx) return;
+
+    const dpr = dprRef.current;
+    const w = LOGICAL_WIDTH;
+    const h = LOGICAL_HEIGHT;
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Draw cached cosmic backdrop in one blit instead of recreating radial gradient per frame
+    if (bgCanvasRef.current) {
+      ctx.drawImage(bgCanvasRef.current, 0, 0, w, h);
+    } else {
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(0, 0, w, h);
     }
 
-    const w = canvas.width;
-    const h = canvas.height;
-
-    // Deep spatial backdrop gradient
-    const bgGrad = ctx.createRadialGradient(w * 0.5, h * 0.45, 16, w * 0.5, h * 0.5, w * 0.72);
-    bgGrad.addColorStop(0, "#0b1936");
-    bgGrad.addColorStop(0.6, "#040a1a");
-    bgGrad.addColorStop(1, "#020617");
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
-
+    const yaw = yawRef.current;
+    const pitch = pitchRef.current;
+    const zoomScale = zoomRef.current;
     const cosY = Math.cos(yaw);
     const sinY = Math.sin(yaw);
     const cosP = Math.cos(pitch);
     const sinP = Math.sin(pitch);
-
     const camDist = 3.9 / zoomScale;
     const focal = 215 * zoomScale;
-
-    const projectPoint = (x: number, y: number, z: number) => {
-      const rx = x * cosY - z * sinY;
-      const rz = x * sinY + z * cosY;
-      const ry = y * cosP - rz * sinP;
-      const fz = y * sinP + rz * cosP + camDist;
-      if (fz <= 0.25) {
-        return null;
-      }
-      return {
-        sx: w / 2 + (rx * focal) / fz,
-        sy: h / 2 - (ry * focal) / fz,
-        fz,
-      };
-    };
+    const halfW = w * 0.5;
+    const halfH = h * 0.5;
 
     // 3D perspective spatial floor grid (y = -0.95)
     const floorY = -0.95;
@@ -132,70 +154,188 @@ export function SplatPreviewCanvas({
       const isAxis = Math.abs(g) < 0.01;
       ctx.strokeStyle = isAxis ? "rgba(34, 211, 238, 0.34)" : "rgba(56, 189, 248, 0.12)";
 
-      const p1 = projectPoint(g, floorY, -gridExtent);
-      const p2 = projectPoint(g, floorY, gridExtent);
-      if (p1 && p2) {
+      // X-parallel line
+      const rx1 = g * cosY + gridExtent * sinY;
+      const rz1 = g * sinY - gridExtent * cosY;
+      const ry1 = floorY * cosP - rz1 * sinP;
+      const fz1 = floorY * sinP + rz1 * cosP + camDist;
+
+      const rx2 = g * cosY - gridExtent * sinY;
+      const rz2 = g * sinY + gridExtent * cosY;
+      const ry2 = floorY * cosP - rz2 * sinP;
+      const fz2 = floorY * sinP + rz2 * cosP + camDist;
+
+      if (fz1 > 0.25 && fz2 > 0.25) {
         ctx.beginPath();
-        ctx.moveTo(p1.sx, p1.sy);
-        ctx.lineTo(p2.sx, p2.sy);
+        ctx.moveTo(halfW + (rx1 * focal) / fz1, halfH - (ry1 * focal) / fz1);
+        ctx.lineTo(halfW + (rx2 * focal) / fz2, halfH - (ry2 * focal) / fz2);
         ctx.stroke();
       }
 
-      const q1 = projectPoint(-gridExtent, floorY, g);
-      const q2 = projectPoint(gridExtent, floorY, g);
-      if (q1 && q2) {
+      // Z-parallel line
+      const qx1 = -gridExtent * cosY - g * sinY;
+      const qz1 = -gridExtent * sinY + g * cosY;
+      const qy1 = floorY * cosP - qz1 * sinP;
+      const qfz1 = floorY * sinP + qz1 * cosP + camDist;
+
+      const qx2 = gridExtent * cosY - g * sinY;
+      const qz2 = gridExtent * sinY + g * cosY;
+      const qy2 = floorY * cosP - qz2 * sinP;
+      const qfz2 = floorY * sinP + qz2 * cosP + camDist;
+
+      if (qfz1 > 0.25 && qfz2 > 0.25) {
         ctx.beginPath();
-        ctx.moveTo(q1.sx, q1.sy);
-        ctx.lineTo(q2.sx, q2.sy);
+        ctx.moveTo(halfW + (qx1 * focal) / qfz1, halfH - (qy1 * focal) / qfz1);
+        ctx.lineTo(halfW + (qx2 * focal) / qfz2, halfH - (qy2 * focal) / qfz2);
         ctx.stroke();
       }
     }
 
-    const projected: Array<{
-      sx: number;
-      sy: number;
-      depth: number;
-      size: number;
-      alpha: number;
-      r: number;
-      g: number;
-      b: number;
-    }> = [];
+    const { count, x, y, z, coreStyles, haloStyles, projX, projY, projZ, projSize, order } =
+      prepared;
+    let visibleCount = 0;
 
-    for (const p of normalized) {
-      const proj = projectPoint(p.x, p.y, p.z);
-      if (!proj) {
-        continue;
-      }
-      const size = Math.max(1.5, Math.min(4.6, (6.4 / proj.fz) * zoomScale));
-      const depthNorm = Math.max(0.35, Math.min(1.0, 4.4 / Math.max(proj.fz, 1.5)));
-      projected.push({
-        sx: proj.sx,
-        sy: proj.sy,
-        depth: proj.fz,
-        size,
-        alpha: depthNorm,
-        r: Math.min(255, Math.round(p.r * (0.7 + 0.35 * depthNorm))),
-        g: Math.min(255, Math.round(p.g * (0.7 + 0.35 * depthNorm))),
-        b: Math.min(255, Math.round(p.b * (0.7 + 0.35 * depthNorm))),
-      });
+    for (let i = 0; i < count; i++) {
+      const px = x[i];
+      const py = y[i];
+      const pz = z[i];
+
+      const rx = px * cosY - pz * sinY;
+      const rz = px * sinY + pz * cosY;
+      const ry = py * cosP - rz * sinP;
+      const fz = py * sinP + rz * cosP + camDist;
+      if (fz <= 0.25) continue;
+
+      const sx = halfW + (rx * focal) / fz;
+      const sy = halfH - (ry * focal) / fz;
+      const size = Math.max(1.5, Math.min(4.6, (6.4 / fz) * zoomScale));
+
+      projX[i] = sx;
+      projY[i] = sy;
+      projZ[i] = fz;
+      projSize[i] = size;
+      order[visibleCount++] = i;
     }
 
-    projected.sort((a, b) => b.depth - a.depth);
-    for (const pt of projected) {
-      // Soft radial splat halo for foreground splats
-      if (pt.size > 1.9) {
-        ctx.fillStyle = `rgba(${pt.r}, ${pt.g}, ${pt.b}, ${(pt.alpha * 0.24).toFixed(2)})`;
+    // Back-to-front insertion sort (fast & near-O(n) across smooth small yaw steps)
+    for (let k = 1; k < visibleCount; k++) {
+      const keyIdx = order[k];
+      const keyZ = projZ[keyIdx];
+      let j = k - 1;
+      while (j >= 0 && projZ[order[j]] < keyZ) {
+        order[j + 1] = order[j];
+        j--;
+      }
+      order[j + 1] = keyIdx;
+    }
+
+    for (let k = 0; k < visibleCount; k++) {
+      const idx = order[k];
+      const sx = projX[idx];
+      const sy = projY[idx];
+      const size = projSize[idx];
+
+      if (size > 2.0) {
+        ctx.fillStyle = haloStyles[idx];
         ctx.beginPath();
-        ctx.arc(pt.sx, pt.sy, pt.size * 1.9, 0, Math.PI * 2);
+        ctx.arc(sx, sy, size * 1.85, 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.fillStyle = `rgba(${pt.r}, ${pt.g}, ${pt.b}, ${pt.alpha.toFixed(2)})`;
+      ctx.fillStyle = coreStyles[idx];
       ctx.beginPath();
-      ctx.arc(pt.sx, pt.sy, pt.size, 0, Math.PI * 2);
+      ctx.arc(sx, sy, size, 0, Math.PI * 2);
       ctx.fill();
     }
-  }, [normalized, yaw, pitch, zoomScale]);
+  }, [prepared]);
+
+  // Configure capped-DPR backing canvas and cached radial backdrop once
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const cappedDpr =
+      typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 1.5) : 1;
+    dprRef.current = cappedDpr;
+    canvas.width = Math.round(LOGICAL_WIDTH * cappedDpr);
+    canvas.height = Math.round(LOGICAL_HEIGHT * cappedDpr);
+
+    const bg = document.createElement("canvas");
+    bg.width = LOGICAL_WIDTH;
+    bg.height = LOGICAL_HEIGHT;
+    const bctx = bg.getContext("2d");
+    if (bctx) {
+      const grad = bctx.createRadialGradient(
+        LOGICAL_WIDTH * 0.5,
+        LOGICAL_HEIGHT * 0.45,
+        16,
+        LOGICAL_WIDTH * 0.5,
+        LOGICAL_HEIGHT * 0.5,
+        LOGICAL_WIDTH * 0.72
+      );
+      grad.addColorStop(0, "#0b1936");
+      grad.addColorStop(0.6, "#040a1a");
+      grad.addColorStop(1, "#020617");
+      bctx.fillStyle = grad;
+      bctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
+      bgCanvasRef.current = bg;
+    }
+
+    drawFrame();
+  }, [drawFrame]);
+
+  // Zero-React-rerender requestAnimationFrame loop with automatic tab-visibility pause
+  useEffect(() => {
+    autoRotateRef.current = autoRotate;
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const stopLoop = () => {
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    };
+
+    let lastTs = performance.now();
+    const tick = (ts: number) => {
+      if (!autoRotateRef.current || document.hidden || reduced) {
+        rafIdRef.current = null;
+        return;
+      }
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      yawRef.current += dt * 0.55;
+      drawFrame();
+      rafIdRef.current = window.requestAnimationFrame(tick);
+    };
+
+    const startIfActive = () => {
+      stopLoop();
+      if (autoRotateRef.current && !document.hidden && !reduced) {
+        lastTs = performance.now();
+        rafIdRef.current = window.requestAnimationFrame(tick);
+      } else {
+        drawFrame();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        stopLoop();
+      } else {
+        startIfActive();
+      }
+    };
+
+    startIfActive();
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      stopLoop();
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [autoRotate, drawFrame]);
 
   return (
     <div className="glass-card spatial-card-hover space-y-2 rounded-xl p-2.5">
@@ -217,21 +357,21 @@ export function SplatPreviewCanvas({
       <div className="relative overflow-hidden rounded-xl border border-white/10 bg-slate-950">
         <canvas
           ref={canvasRef}
-          width={360}
-          height={215}
           onPointerDown={(e) => {
-            setAutoRotate(false);
+            if (autoRotateRef.current) {
+              autoRotateRef.current = false;
+              setAutoRotate(false);
+            }
             draggingRef.current = { x: e.clientX, y: e.clientY };
           }}
           onPointerMove={(e) => {
-            if (!draggingRef.current) {
-              return;
-            }
+            if (!draggingRef.current) return;
             const dx = e.clientX - draggingRef.current.x;
             const dy = e.clientY - draggingRef.current.y;
             draggingRef.current = { x: e.clientX, y: e.clientY };
-            setYaw((prev) => prev + dx * 0.012);
-            setPitch((prev) => Math.max(-1.3, Math.min(1.3, prev + dy * 0.012)));
+            yawRef.current += dx * 0.012;
+            pitchRef.current = Math.max(-1.3, Math.min(1.3, pitchRef.current + dy * 0.012));
+            drawFrame();
           }}
           onPointerUp={() => {
             draggingRef.current = null;
@@ -242,15 +382,15 @@ export function SplatPreviewCanvas({
           onWheel={(e) => {
             e.preventDefault();
             const step = e.deltaY < 0 ? 0.12 : -0.12;
-            setZoomScale((z) =>
-              Math.max(0.6, Math.min(2.4, Number((z + step).toFixed(2))))
-            );
+            zoomRef.current = Math.max(0.6, Math.min(2.4, zoomRef.current + step));
+            drawFrame();
           }}
+          style={{ aspectRatio: `${LOGICAL_WIDTH} / ${LOGICAL_HEIGHT}` }}
           className="block w-full cursor-grab active:cursor-grabbing"
         />
 
         {/* Sleek translucent overlay telemetry bar */}
-        <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-center justify-between rounded-lg border border-white/10 bg-slate-950/70 px-2.5 py-1 text-[10px] text-slate-300 backdrop-blur-md">
+        <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-center justify-between rounded-lg border border-white/10 bg-slate-950/75 px-2.5 py-1 text-[10px] text-slate-300">
           <span className="tabular-nums font-medium text-cyan-300">
             {cloud.length.toLocaleString()} pts
           </span>
@@ -268,7 +408,10 @@ export function SplatPreviewCanvas({
           <button
             type="button"
             title="Zoom in"
-            onClick={() => setZoomScale((z) => Math.min(2.4, Number((z + 0.2).toFixed(1))))}
+            onClick={() => {
+              zoomRef.current = Math.min(2.4, Number((zoomRef.current + 0.2).toFixed(1)));
+              drawFrame();
+            }}
             className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:bg-white/10 hover:text-cyan-200"
           >
             <Plus className="h-3 w-3" />
@@ -276,7 +419,10 @@ export function SplatPreviewCanvas({
           <button
             type="button"
             title="Zoom out"
-            onClick={() => setZoomScale((z) => Math.max(0.6, Number((z - 0.2).toFixed(1))))}
+            onClick={() => {
+              zoomRef.current = Math.max(0.6, Number((zoomRef.current - 0.2).toFixed(1)));
+              drawFrame();
+            }}
             className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:bg-white/10 hover:text-cyan-200"
           >
             <Minus className="h-3 w-3" />
@@ -285,9 +431,10 @@ export function SplatPreviewCanvas({
             type="button"
             title="Reset camera angle"
             onClick={() => {
-              setYaw(DEFAULT_YAW);
-              setPitch(DEFAULT_PITCH);
-              setZoomScale(DEFAULT_ZOOM);
+              yawRef.current = DEFAULT_YAW;
+              pitchRef.current = DEFAULT_PITCH;
+              zoomRef.current = DEFAULT_ZOOM;
+              drawFrame();
             }}
             className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-slate-200 transition-colors hover:bg-white/10 hover:text-cyan-200"
           >

@@ -10,60 +10,54 @@
 }
 
 @layer components {
-  /* Primary floating frosted spatial HUD */
+  /* Primary floating frosted spatial HUD — tuned single-pass blur + GPU layer promotion */
   .glass-hud {
     background: linear-gradient(
       155deg,
-      rgba(15, 23, 42, 0.78) 0%,
-      rgba(2, 6, 23, 0.86) 100%
+      rgba(15, 23, 42, 0.8) 0%,
+      rgba(2, 6, 23, 0.88) 100%
     );
-    backdrop-filter: blur(22px) saturate(140%);
-    -webkit-backdrop-filter: blur(22px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.11);
-    box-shadow:
-      0 24px 56px -14px rgba(2, 6, 23, 0.85),
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
-      0 0 0 1px rgba(34, 211, 238, 0.05);
-  }
-
-  /* Secondary translucent card inside drawers and overlays */
-  .glass-card {
-    background: rgba(15, 23, 42, 0.56);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow:
-      0 10px 30px -12px rgba(2, 6, 23, 0.75),
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow:
+      0 20px 44px -14px rgba(2, 6, 23, 0.82),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+      0 0 0 1px rgba(34, 211, 238, 0.05);
+    transform: translateZ(0);
+    will-change: transform;
+  }
+
+  /* Secondary translucent card inside .glass-hud (avoids double-pass backdrop-filter over WebGL) */
+  .glass-card {
+    background: rgba(15, 23, 42, 0.64);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow:
+      0 8px 24px -12px rgba(2, 6, 23, 0.72),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
   }
 
   /* Tactile dark glass inputs & selects */
   .glass-input {
-    @apply rounded-lg border border-white/10 bg-slate-950/70 px-2.5 py-1.5 text-slate-100 placeholder:text-slate-500 transition-colors focus:border-cyan-400/60 focus:outline-none focus:ring-1 focus:ring-cyan-400/40;
+    @apply rounded-lg border border-white/10 bg-slate-950/75 px-2.5 py-1.5 text-slate-100 placeholder:text-slate-500 transition-colors focus:border-cyan-400/60 focus:outline-none focus:ring-1 focus:ring-cyan-400/40;
   }
 
   /* Gradient accent primary CTA button */
   .btn-spatial-primary {
-    @apply rounded-lg bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 font-medium text-white shadow-[0_6px_20px_-6px_rgba(34,211,238,0.55)] transition-all duration-200 hover:brightness-110 active:scale-[0.99] disabled:opacity-50 disabled:shadow-none;
+    @apply rounded-lg bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 font-medium text-white shadow-[0_6px_20px_-6px_rgba(34,211,238,0.55)] transition-[filter,transform] duration-150 hover:brightness-110 active:scale-[0.99] disabled:opacity-50 disabled:shadow-none;
   }
 
-  /* Subtle 3D perspective lift on hover */
+  /* Compositor-only hover elevation (zero box-shadow repaint thrash) */
   .spatial-card-hover {
     transition:
-      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      border-color 220ms ease,
-      box-shadow 220ms ease,
-      background-color 220ms ease;
-    transform-style: preserve-3d;
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 180ms ease;
+    transform: translate3d(0, 0, 0);
   }
 
   .spatial-card-hover:hover {
-    transform: perspective(700px) translateY(-2px) rotateX(0.8deg);
-    border-color: rgba(34, 211, 238, 0.35);
-    box-shadow:
-      0 16px 36px -14px rgba(2, 6, 23, 0.9),
-      0 0 20px -8px rgba(34, 211, 238, 0.25),
-      inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+    transform: translate3d(0, -2px, 0);
+    border-color: rgba(34, 211, 238, 0.38);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -95,19 +89,20 @@
   background: rgba(34, 211, 238, 0.45);
 }
 
-/* MapLibre controls positioned below floating header with dark frosted glass */
+/* MapLibre controls positioned below floating header with lightweight frosted glass */
 .maplibregl-ctrl-top-right {
   top: 72px !important;
   right: 14px !important;
 }
 
 .maplibregl-ctrl-group {
-  background: rgba(15, 23, 42, 0.78) !important;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(15, 23, 42, 0.8) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
   border-radius: 12px !important;
-  box-shadow: 0 14px 32px -10px rgba(2, 6, 23, 0.8) !important;
+  box-shadow: 0 12px 28px -10px rgba(2, 6, 23, 0.78) !important;
+  transform: translateZ(0);
   overflow: hidden;
 }
 
@@ -125,14 +120,15 @@
 }
 
 .maplibregl-ctrl-attrib {
-  background: rgba(2, 6, 23, 0.72) !important;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(2, 6, 23, 0.76) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: rgba(148, 163, 184, 0.85) !important;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px 0 0 0;
   padding: 2px 8px !important;
   font-size: 10px !important;
+  transform: translateZ(0);
 }
 
 .maplibregl-ctrl-attrib a {
