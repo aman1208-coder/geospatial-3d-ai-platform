@@ -1,3 +1,140 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    color-scheme: dark;
+  }
+}
+
+@layer components {
+  /* Primary floating frosted spatial HUD */
+  .glass-hud {
+    background: linear-gradient(
+      155deg,
+      rgba(15, 23, 42, 0.78) 0%,
+      rgba(2, 6, 23, 0.86) 100%
+    );
+    backdrop-filter: blur(22px) saturate(140%);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    box-shadow:
+      0 24px 56px -14px rgba(2, 6, 23, 0.85),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+      0 0 0 1px rgba(34, 211, 238, 0.05);
+  }
+
+  /* Secondary translucent card inside drawers and overlays */
+  .glass-card {
+    background: rgba(15, 23, 42, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    box-shadow:
+      0 10px 30px -12px rgba(2, 6, 23, 0.75),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+
+  /* Tactile dark glass inputs & selects */
+  .glass-input {
+    @apply rounded-lg border border-white/10 bg-slate-950/70 px-2.5 py-1.5 text-slate-100 placeholder:text-slate-500 transition-colors focus:border-cyan-400/60 focus:outline-none focus:ring-1 focus:ring-cyan-400/40;
+  }
+
+  /* Gradient accent primary CTA button */
+  .btn-spatial-primary {
+    @apply rounded-lg bg-gradient-to-r from-cyan-500 via-sky-500 to-indigo-500 font-medium text-white shadow-[0_6px_20px_-6px_rgba(34,211,238,0.55)] transition-all duration-200 hover:brightness-110 active:scale-[0.99] disabled:opacity-50 disabled:shadow-none;
+  }
+
+  /* Subtle 3D perspective lift on hover */
+  .spatial-card-hover {
+    transition:
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 220ms ease,
+      box-shadow 220ms ease,
+      background-color 220ms ease;
+    transform-style: preserve-3d;
+  }
+
+  .spatial-card-hover:hover {
+    transform: perspective(700px) translateY(-2px) rotateX(0.8deg);
+    border-color: rgba(34, 211, 238, 0.35);
+    box-shadow:
+      0 16px 36px -14px rgba(2, 6, 23, 0.9),
+      0 0 20px -8px rgba(34, 211, 238, 0.25),
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spatial-card-hover {
+      transition: none;
+    }
+    .spatial-card-hover:hover {
+      transform: none;
+    }
+  }
+}
+
+/* Crisp dark scrollbar inside HUD panels */
+.spatial-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.spatial-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.spatial-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+
+.spatial-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(34, 211, 238, 0.45);
+}
+
+/* MapLibre controls positioned below floating header with dark frosted glass */
+.maplibregl-ctrl-top-right {
+  top: 72px !important;
+  right: 14px !important;
+}
+
+.maplibregl-ctrl-group {
+  background: rgba(15, 23, 42, 0.78) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 14px 32px -10px rgba(2, 6, 23, 0.8) !important;
+  overflow: hidden;
+}
+
+.maplibregl-ctrl-group button {
+  background-color: transparent !important;
+  border-top-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.maplibregl-ctrl-group button:hover {
+  background-color: rgba(34, 211, 238, 0.14) !important;
+}
+
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(0.92) hue-rotate(180deg);
+}
+
+.maplibregl-ctrl-attrib {
+  background: rgba(2, 6, 23, 0.72) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: rgba(148, 163, 184, 0.85) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px 0 0 0;
+  padding: 2px 8px !important;
+  font-size: 10px !important;
+}
+
+.maplibregl-ctrl-attrib a {
+  color: #38bdf8 !important;
+}

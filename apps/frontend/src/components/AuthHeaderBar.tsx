@@ -1,5 +1,6 @@
 "use client";
 
+import { Globe2, LogIn, LogOut, ShieldCheck, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { apiFetch, ApiRequestError } from "@/lib/api-client";
 import { useAuthStore } from "@/store/auth-store";
@@ -65,43 +66,59 @@ export function AuthHeaderBar({ readinessStatus }: { readinessStatus?: string })
     }
   }
 
+  const isReady = readinessStatus === "ready";
+
   return (
-    <header className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-4 py-2.5">
+    <header className="glass-hud flex items-center justify-between rounded-2xl px-4 py-2">
       <div className="flex items-center gap-3">
-        <span className="text-sm font-semibold tracking-tight text-slate-100">
-          Geospatial Mapping, 3DGS, CV &amp; Copilot
-        </span>
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-cyan-400/40 bg-gradient-to-br from-cyan-500/25 to-indigo-500/25 shadow-[0_0_16px_-4px_rgba(34,211,238,0.65)]">
+            <Globe2 className="h-4 w-4 text-cyan-300" />
+          </div>
+          <span className="text-sm font-semibold tracking-tight text-slate-50">
+            Geospatial Mapping, 3DGS, CV &amp; Copilot
+          </span>
+        </div>
+
         <span
-          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-            readinessStatus === "ready"
-              ? "bg-emerald-950 text-emerald-300 border border-emerald-700/60"
-              : "bg-amber-950 text-amber-300 border border-amber-700/60"
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+            isReady
+              ? "border-emerald-500/40 bg-emerald-950/70 text-emerald-300"
+              : "border-amber-500/40 bg-amber-950/70 text-amber-300"
           }`}
         >
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${
+              isReady ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-amber-400"
+            }`}
+          />
           Gateway: {readinessStatus ?? "checking"}
         </span>
+
         <span
           title="Live GPU / OSRM / OpenAI-compat services auto-report honest mock or simulated badges when offline."
-          className="hidden sm:inline-block rounded-full border border-slate-700 bg-slate-800/80 px-2 py-0.5 text-[10px] text-slate-300"
+          className="hidden sm:inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-[10px] font-medium text-slate-300"
         >
+          <ShieldCheck className="h-3 w-3 text-cyan-300" />
           Honest Mode Badges Active
         </span>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5">
         {user ? (
           <>
-            <span className="text-xs text-slate-300">
+            <span className="text-xs text-slate-200">
               {user.full_name}{" "}
-              <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] uppercase text-sky-300">
+              <span className="ml-1 rounded-md border border-cyan-400/25 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-cyan-300">
                 {user.role}
               </span>
             </span>
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:border-white/20 hover:bg-white/10"
             >
+              <LogOut className="h-3.5 w-3.5 text-slate-400" />
               Sign out
             </button>
           </>
@@ -109,31 +126,33 @@ export function AuthHeaderBar({ readinessStatus }: { readinessStatus?: string })
           <button
             type="button"
             onClick={() => setModalOpen(true)}
-            className="rounded bg-sky-600 px-3 py-1 text-xs font-medium text-white hover:bg-sky-500"
+            className="btn-spatial-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
           >
+            <LogIn className="h-3.5 w-3.5" />
             Sign in / Register
           </button>
         )}
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-sm rounded-lg border border-slate-800 bg-slate-900 p-5 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-md">
+          <div className="glass-hud w-full max-w-sm rounded-2xl p-5">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-100">
+              <h2 className="text-sm font-semibold tracking-tight text-slate-50">
                 {mode === "login" ? "Sign in" : "Create account"}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="text-xs text-slate-400 hover:text-slate-200"
+                className="rounded-lg p-1 text-slate-400 transition-colors hover:bg-white/10 hover:text-slate-100"
+                aria-label="Close"
               >
-                Close
+                <X className="h-4 w-4" />
               </button>
             </div>
 
             {errorMsg && (
-              <p className="mb-3 rounded border border-red-800 bg-red-950/60 p-2 text-xs text-red-200">
+              <p className="mb-3 rounded-lg border border-rose-500/40 bg-rose-950/60 p-2 text-xs text-rose-200">
                 {errorMsg}
               </p>
             )}
@@ -146,7 +165,7 @@ export function AuthHeaderBar({ readinessStatus }: { readinessStatus?: string })
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
+                    className="glass-input mt-1 w-full text-xs"
                   />
                 </div>
               )}
@@ -157,7 +176,7 @@ export function AuthHeaderBar({ readinessStatus }: { readinessStatus?: string })
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
+                  className="glass-input mt-1 w-full text-xs"
                 />
               </div>
               <div>
@@ -168,14 +187,14 @@ export function AuthHeaderBar({ readinessStatus }: { readinessStatus?: string })
                   minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
+                  className="glass-input mt-1 w-full text-xs"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full rounded bg-sky-600 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+                className="btn-spatial-primary w-full py-2 text-xs"
               >
                 {submitting
                   ? "Submitting..."
@@ -192,7 +211,7 @@ export function AuthHeaderBar({ readinessStatus }: { readinessStatus?: string })
                   setMode(mode === "login" ? "register" : "login");
                   setErrorMsg(null);
                 }}
-                className="text-xs text-sky-400 hover:underline"
+                className="text-xs text-cyan-400 hover:text-cyan-300 hover:underline"
               >
                 {mode === "login"
                   ? "Need an account? Register"

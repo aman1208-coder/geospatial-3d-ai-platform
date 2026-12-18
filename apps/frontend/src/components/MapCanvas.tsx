@@ -1,10 +1,16 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
+import { Compass, Layers, RotateCcw } from "lucide-react";
 import maplibregl, { type StyleSpecification } from "maplibre-gl";
-import { useEffect, useRef } from "react";
-import { useMapStore } from "@/store/map-store";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useMapStore, type SidebarTab } from "@/store/map-store";
 import type { FeatureItem } from "@/types/api";
+
+const DEFAULT_PITCH = 52;
+const DEFAULT_BEARING = -18;
+const DEFAULT_CENTER: [number, number] = [77.5946, 12.9716];
+const DEFAULT_ZOOM = 12;
 
 const DEFAULT_OSM_RASTER_STYLE: StyleSpecification = {
   version: 8,
@@ -24,9 +30,30 @@ const DEFAULT_OSM_RASTER_STYLE: StyleSpecification = {
       source: "osm",
       minzoom: 0,
       maxzoom: 22,
+      paint: {
+        "raster-brightness-max": 0.92,
+        "raster-contrast": 0.08,
+        "raster-saturation": -0.14,
+      },
     },
   ],
 };
+
+const TAB_CAMERA_PRESETS: Record<SidebarTab, { pitch: number; bearing: number }> = {
+  features: { pitch: 52, bearing: -18 },
+  search: { pitch: 48, bearing: -12 },
+  routing: { pitch: 56, bearing: -24 },
+  "3dgs": { pitch: 58, bearing: 16 },
+  vision: { pitch: 44, bearing: -8 },
+  copilot: { pitch: 50, bearing: -16 },
+};
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) {
+    return false;
+  }
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
 
 interface MapCanvasProps {
   features: FeatureItem[];
@@ -36,7 +63,15 @@ export function MapCanvas({ features }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const lastFlyCenterRef = useRef<string>("");
+  const lastRouteKeyRef = useRef<string>("");
+  const isFirstTabRef = useRef<boolean>(true);
 
+  const [cameraReadout, setCameraReadout] = useState<{ pitch: number; bearing: number }>({
+    pitch: DEFAULT_PITCH,
+    bearing: DEFAULT_BEARING,
+  });
+
+  const activeTab = useMapStore((s) => s.activeTab);
   const center = useMapStore((s) => s.center);
   const zoom = useMapStore((s) => s.zoom);
   const interactionMode = useMapStore((s) => s.interactionMode);
@@ -58,9 +93,13 @@ export function MapCanvas({ features }: MapCanvasProps) {
       style: customStyleUrl || DEFAULT_OSM_RASTER_STYLE,
       center: [center.lon, center.lat],
       zoom,
+      pitch: DEFAULT_PITCH,
+      bearing: DEFAULT_BEARING,
+      maxPitch: 70,
+      antialias: true,
     });
     mapRef.current = map;
-    map.addControl(new maplibregl.NavigationControl(), "top-right");
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
 
     const syncBounds = () => {
       const b = map.getBounds();
@@ -71,6 +110,10 @@ export function MapCanvas({ features }: MapCanvasProps) {
         map.getZoom(),
         [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]
       );
+      setCameraReadout({
+        pitch: Math.round(map.getPitch()),
+        bearing: Math.round(map.getBearing()),
+      });
     };
 
     map.on("load", () => {
@@ -79,14 +122,35 @@ export function MapCanvas({ features }: MapCanvasProps) {
         data: { type: "FeatureCollection", features: [] },
       });
 
+      // 3D volumetric polygon extrusion
       map.addLayer({
-        id: "geo-polygons-fill",
-        type: "fill",
+        id: "geo-polygons-extrusion",
+        type: "fill-extrusion",
         source: "geo-features",
         filter: ["==", ["geometry-type"], "Polygon"],
         paint: {
-          "fill-color": "#0ea5e9",
-          "fill-opacity": 0.28,
+          "fill-extrusion-color": "#22d3ee",
+          "fill-extrusion-height": 180,
+          "fill-extrusion-base": 0,
+          "fill-extrusion-opacity": 0.34,
+          "fill-extrusion-vertical-gradient": true,
+        },
+      });
+
+      map.addLayer({
+        id: "geo-lines-halo",
+        type: "line",
+        source: "geo-features",
+        filter: ["in", ["geometry-type"], ["literal", ["LineString", "Polygon"]]],
+        layout: {
+          "line-cap": "round",
+          "line-join": "round",
+        },
+        paint: {
+          "line-color": "#38bdf8",
+          "line-width": 7,
+          "line-blur": 4,
+          "line-opacity": 0.35,
         },
       });
 
@@ -95,9 +159,32 @@ export function MapCanvas({ features }: MapCanvasProps) {
         type: "line",
         source: "geo-features",
         filter: ["in", ["geometry-type"], ["literal", ["LineString", "Polygon"]]],
+        layout: {
+          "line-cap": "round",
+          "line-join": "round",
+        },
         paint: {
-          "line-color": "#0284c7",
+          "line-color": "#22d3ee",
           "line-width": 2.5,
+          "line-opacity": 0.92,
+        },
+      });
+
+      map.addLayer({
+        id: "geo-points-halo",
+        type: "circle",
+        source: "geo-features",
+        filter: ["==", ["geometry-type"], "Point"],
+        paint: {
+          "circle-radius": 14,
+          "circle-color": [
+            "case",
+            ["==", ["get", "visibility"], "private"],
+            "#f59e0b",
+            "#22d3ee",
+          ],
+          "circle-blur": 0.75,
+          "circle-opacity": 0.42,
         },
       });
 
@@ -107,15 +194,15 @@ export function MapCanvas({ features }: MapCanvasProps) {
         source: "geo-features",
         filter: ["==", ["geometry-type"], "Point"],
         paint: {
-          "circle-radius": 7,
+          "circle-radius": 6.5,
           "circle-color": [
             "case",
             ["==", ["get", "visibility"], "private"],
-            "#f59e0b",
-            "#10b981",
+            "#fbbf24",
+            "#34d399",
           ],
           "circle-stroke-width": 2,
-          "circle-stroke-color": "#0f172a",
+          "circle-stroke-color": "#020617",
         },
       });
 
@@ -124,18 +211,45 @@ export function MapCanvas({ features }: MapCanvasProps) {
         data: { type: "FeatureCollection", features: [] },
       });
 
+      // Multi-layer glowing neon route corridor
       map.addLayer({
-        id: "active-route-line",
+        id: "active-route-halo",
         type: "line",
         source: "active-route",
+        layout: {
+          "line-cap": "round",
+          "line-join": "round",
+        },
         paint: {
           "line-color": [
             "case",
             ["==", ["get", "is_mock"], true],
             "#f59e0b",
-            "#6366f1",
+            "#38bdf8",
           ],
-          "line-width": 5,
+          "line-width": 15,
+          "line-blur": 9,
+          "line-opacity": 0.48,
+        },
+      });
+
+      map.addLayer({
+        id: "active-route-line",
+        type: "line",
+        source: "active-route",
+        layout: {
+          "line-cap": "round",
+          "line-join": "round",
+        },
+        paint: {
+          "line-color": [
+            "case",
+            ["==", ["get", "is_mock"], true],
+            "#fbbf24",
+            "#818cf8",
+          ],
+          "line-width": 4.5,
+          "line-opacity": 0.96,
         },
       });
 
@@ -145,18 +259,35 @@ export function MapCanvas({ features }: MapCanvasProps) {
       });
 
       map.addLayer({
-        id: "route-pins-circle",
+        id: "route-pins-halo",
         type: "circle",
         source: "route-pins",
         paint: {
-          "circle-radius": 8,
+          "circle-radius": 16,
           "circle-color": [
             "case",
             ["==", ["get", "pinType"], "origin"],
             "#22c55e",
-            "#ef4444",
+            "#f43f5e",
           ],
-          "circle-stroke-width": 2,
+          "circle-blur": 0.8,
+          "circle-opacity": 0.45,
+        },
+      });
+
+      map.addLayer({
+        id: "route-pins-circle",
+        type: "circle",
+        source: "route-pins",
+        paint: {
+          "circle-radius": 7.5,
+          "circle-color": [
+            "case",
+            ["==", ["get", "pinType"], "origin"],
+            "#4ade80",
+            "#fb7185",
+          ],
+          "circle-stroke-width": 2.5,
           "circle-stroke-color": "#ffffff",
         },
       });
@@ -171,6 +302,12 @@ export function MapCanvas({ features }: MapCanvasProps) {
       syncBounds();
     });
 
+    map.on("move", () => {
+      setCameraReadout({
+        pitch: Math.round(map.getPitch()),
+        bearing: Math.round(map.getBearing()),
+      });
+    });
     map.on("moveend", syncBounds);
     map.on("click", (ev) => {
       handleMapCoordinateClick({ lon: ev.lngLat.lng, lat: ev.lngLat.lat });
@@ -183,6 +320,23 @@ export function MapCanvas({ features }: MapCanvasProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Gentle 3D camera shift when switching HUD tabs
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (isFirstTabRef.current) {
+      isFirstTabRef.current = false;
+      return;
+    }
+    const preset = TAB_CAMERA_PRESETS[activeTab];
+    map.easeTo({
+      pitch: preset.pitch,
+      bearing: preset.bearing,
+      duration: prefersReducedMotion() ? 0 : 750,
+      essential: true,
+    });
+  }, [activeTab]);
+
   // Programmatic flyTo when search result or feature item updates center
   useEffect(() => {
     const map = mapRef.current;
@@ -190,7 +344,12 @@ export function MapCanvas({ features }: MapCanvasProps) {
     const key = `${center.lon.toFixed(5)},${center.lat.toFixed(5)}`;
     if (key !== lastFlyCenterRef.current) {
       lastFlyCenterRef.current = key;
-      map.flyTo({ center: [center.lon, center.lat], zoom, essential: true });
+      map.flyTo({
+        center: [center.lon, center.lat],
+        zoom,
+        duration: prefersReducedMotion() ? 0 : 950,
+        essential: true,
+      });
     }
   }, [center, zoom]);
 
@@ -215,7 +374,7 @@ export function MapCanvas({ features }: MapCanvasProps) {
     });
   }, [features]);
 
-  // Update route geometry & origin/destination pins
+  // Update route geometry & origin/destination pins + smoothly frame new route
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -234,6 +393,29 @@ export function MapCanvas({ features }: MapCanvasProps) {
             ]
           : [],
       });
+    }
+
+    if (activeRoute) {
+      const routeKey = `${activeRoute.origin.lon},${activeRoute.origin.lat}->${activeRoute.destination.lon},${activeRoute.destination.lat}:${activeRoute.objective}`;
+      if (routeKey !== lastRouteKeyRef.current) {
+        lastRouteKeyRef.current = routeKey;
+        const coords = activeRoute.geometry.coordinates;
+        if (coords.length >= 2) {
+          const bounds = coords.reduce(
+            (b, c) => b.extend([c[0], c[1]] as [number, number]),
+            new maplibregl.LngLatBounds([coords[0][0], coords[0][1]], [coords[0][0], coords[0][1]])
+          );
+          map.fitBounds(bounds, {
+            padding: { top: 96, right: 84, bottom: 96, left: 450 },
+            pitch: 56,
+            bearing: -22,
+            maxZoom: 15,
+            duration: prefersReducedMotion() ? 0 : 950,
+          });
+        }
+      }
+    } else {
+      lastRouteKeyRef.current = "";
     }
 
     const pinsSrc = map.getSource("route-pins") as maplibregl.GeoJSONSource | undefined;
@@ -260,16 +442,48 @@ export function MapCanvas({ features }: MapCanvasProps) {
     }
   }, [activeRoute, routeOrigin, routeDestination]);
 
+  const applyCameraPreset = useCallback((preset: "2d" | "3d" | "reset") => {
+    const map = mapRef.current;
+    if (!map) return;
+    const duration = prefersReducedMotion() ? 0 : 750;
+    if (preset === "2d") {
+      map.easeTo({ pitch: 0, bearing: 0, duration, essential: true });
+    } else if (preset === "3d") {
+      map.easeTo({ pitch: DEFAULT_PITCH, bearing: DEFAULT_BEARING, duration, essential: true });
+    } else {
+      map.flyTo({
+        center: DEFAULT_CENTER,
+        zoom: DEFAULT_ZOOM,
+        pitch: DEFAULT_PITCH,
+        bearing: DEFAULT_BEARING,
+        duration: prefersReducedMotion() ? 0 : 950,
+        essential: true,
+      });
+    }
+  }, []);
+
   return (
-    <div className="relative h-full w-full">
+    <div className="relative h-full w-full overflow-hidden">
       <div
         ref={containerRef}
         className={`h-full w-full ${
           interactionMode !== "browse" ? "cursor-crosshair" : ""
         }`}
       />
+
+      {/* Atmospheric spatial edge vignette */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(circle at 60% 50%, rgba(2,6,23,0) 48%, rgba(2,6,23,0.42) 86%, rgba(2,6,23,0.78) 100%)",
+        }}
+      />
+
+      {/* Map interaction prompt banner positioned cleanly in top-right map area */}
       {interactionMode !== "browse" && (
-        <div className="pointer-events-none absolute left-4 top-4 rounded-md border border-sky-500/60 bg-slate-900/90 px-3 py-1.5 text-xs font-medium text-sky-200 shadow-lg">
+        <div className="glass-hud pointer-events-none absolute right-14 top-20 z-10 rounded-xl border-cyan-400/40 px-3.5 py-2 text-xs font-medium text-cyan-200">
           {interactionMode === "pick_origin" && "Click anywhere on the map to set Route Origin"}
           {interactionMode === "pick_destination" &&
             "Click anywhere on the map to set Route Destination"}
@@ -277,6 +491,48 @@ export function MapCanvas({ features }: MapCanvasProps) {
             "Click anywhere on the map to place a new Geospatial Point"}
         </div>
       )}
+
+      {/* Floating 3D Camera Preset Dock (bottom-right above attribution) */}
+      <div className="glass-hud absolute bottom-8 right-3 z-10 flex items-center gap-1 rounded-xl p-1 text-[11px] text-slate-200">
+        <span className="hidden sm:inline-flex items-center gap-1 px-2 text-[10px] font-medium text-slate-400 tabular-nums">
+          {cameraReadout.pitch}° / {cameraReadout.bearing}°
+        </span>
+        <button
+          type="button"
+          onClick={() => applyCameraPreset("2d")}
+          title="Top-down 2D ortho view"
+          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition-colors ${
+            cameraReadout.pitch < 10
+              ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
+              : "text-slate-300 hover:bg-white/10"
+          }`}
+        >
+          <Layers className="h-3 w-3" />
+          2D Top
+        </button>
+        <button
+          type="button"
+          onClick={() => applyCameraPreset("3d")}
+          title="52-degree 3D cinema perspective"
+          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition-colors ${
+            cameraReadout.pitch >= 10
+              ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
+              : "text-slate-300 hover:bg-white/10"
+          }`}
+        >
+          <Compass className="h-3 w-3" />
+          3D Tilt
+        </button>
+        <button
+          type="button"
+          onClick={() => applyCameraPreset("reset")}
+          title="Reset orbit to Bengaluru corridor"
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-cyan-200"
+        >
+          <RotateCcw className="h-3 w-3" />
+          Reset Orbit
+        </button>
+      </div>
     </div>
   );
 }

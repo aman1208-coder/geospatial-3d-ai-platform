@@ -1,5 +1,6 @@
 "use client";
 
+import { Box, Cpu, Download, Orbit, UploadCloud, XCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { SplatPreviewCanvas } from "@/components/SplatPreviewCanvas";
 import {
@@ -54,7 +55,7 @@ export function ReconstructionPanel() {
   if (!user) {
     return (
       <div className="space-y-3">
-        <div className="rounded border border-slate-800 bg-slate-950 p-3 text-slate-400">
+        <div className="glass-card rounded-xl p-3 text-slate-400">
           Sign in to upload multi-view image archives and run asynchronous 3D Gaussian Splatting jobs.
         </div>
         <SplatPreviewCanvas
@@ -123,18 +124,21 @@ export function ReconstructionPanel() {
     <div className="space-y-3">
       <form
         onSubmit={(e) => void handleUpload(e)}
-        className="space-y-2.5 rounded border border-slate-800 bg-slate-950 p-3"
+        className="glass-card space-y-2.5 rounded-xl p-3"
       >
-        <h3 className="font-semibold text-slate-200">
-          New 3D Gaussian Splatting Job
-        </h3>
+        <div className="flex items-center gap-1.5">
+          <UploadCloud className="h-3.5 w-3.5 text-cyan-300" />
+          <h3 className="font-semibold tracking-tight text-slate-100">
+            New 3D Gaussian Splatting Job
+          </h3>
+        </div>
         <p className="text-[11px] text-slate-400">
           Upload a .zip of JPEG/PNG/WebP images (+ optional COLMAP poses). Engine: Nerfstudio{" "}
-          <code>splatfacto</code> (Apache-2.0).
+          <code className="text-cyan-300">splatfacto</code> (Apache-2.0).
         </p>
 
         {formError && (
-          <p className="rounded border border-red-800 bg-red-950/60 p-2 text-red-200">
+          <p className="rounded-lg border border-rose-500/40 bg-rose-950/60 p-2 text-rose-200">
             {formError}
           </p>
         )}
@@ -144,14 +148,14 @@ export function ReconstructionPanel() {
           placeholder="Scene name (e.g., Campus North Survey)"
           value={sceneName}
           onChange={(e) => setSceneName(e.target.value)}
-          className="w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5"
+          className="glass-input w-full text-xs"
         />
 
         <select
           value={canPublishPublicFeatures(user) ? visibility : "private"}
           disabled={!canPublishPublicFeatures(user)}
           onChange={(e) => setVisibility(e.target.value as FeatureVisibility)}
-          className="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1.5 disabled:opacity-60"
+          className="glass-input w-full text-xs disabled:opacity-60"
         >
           <option value="private">Private (5-min presigned URLs only)</option>
           <option value="public">Public CDN-cacheable (editor/admin)</option>
@@ -161,23 +165,26 @@ export function ReconstructionPanel() {
           type="file"
           accept=".zip,application/zip"
           onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-          className="w-full text-[11px] text-slate-300 file:mr-2 file:rounded file:border-0 file:bg-slate-800 file:px-2.5 file:py-1 file:text-xs file:text-sky-300"
+          className="w-full text-[11px] text-slate-300 file:mr-2 file:rounded-lg file:border file:border-white/10 file:bg-white/5 file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-cyan-300 hover:file:bg-white/10"
         />
 
         <button
           type="submit"
           disabled={createMutation.isPending}
-          className="w-full rounded bg-sky-600 py-1.5 font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+          className="btn-spatial-primary w-full py-1.5"
         >
           {createMutation.isPending ? "Validating & Queueing..." : "Queue 3DGS Reconstruction"}
         </button>
       </form>
 
       {activeJob && (
-        <div className="space-y-2 rounded border border-slate-800 bg-slate-950 p-3">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold text-slate-100">{activeJob.name}</span>
-            <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] uppercase text-sky-300">
+        <div className="glass-card spatial-card-hover space-y-2.5 rounded-xl p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 font-semibold tracking-tight text-slate-100">
+              <Box className="h-3.5 w-3.5 text-cyan-300" />
+              {activeJob.name}
+            </span>
+            <span className="rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-cyan-200">
               {activeJob.status}
             </span>
           </div>
@@ -193,31 +200,34 @@ export function ReconstructionPanel() {
             </div>
           )}
 
-          <div className="h-2 w-full overflow-hidden rounded bg-slate-800">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-900/90 ring-1 ring-white/10">
             <div
-              className="h-full bg-sky-500 transition-all"
+              className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-indigo-400 shadow-[0_0_10px_rgba(34,211,238,0.65)] transition-all duration-300"
               style={{ width: `${activeJob.progress_percent}%` }}
             />
           </div>
-          <div className="flex items-center justify-between text-[11px] text-slate-400">
+          <div className="flex items-center justify-between text-[11px] text-slate-400 tabular-nums">
             <span>Stage: {activeJob.stage}</span>
-            <span>{activeJob.progress_percent}%</span>
+            <span className="font-medium text-cyan-300">{activeJob.progress_percent}%</span>
           </div>
 
-          <div className="text-[10px] text-slate-400">
-            Engine: {activeJob.pipeline_engine} ({activeJob.pipeline_version}) · Images:{" "}
-            {activeJob.image_count}
+          <div className="flex items-center gap-1.5 text-[10px] text-slate-400 tabular-nums">
+            <Cpu className="h-3 w-3 text-slate-400" />
+            <span>
+              Engine: {activeJob.pipeline_engine} ({activeJob.pipeline_version}) · Images:{" "}
+              {activeJob.image_count}
+            </span>
           </div>
 
           {activeJob.is_mock && (
-            <div className="rounded border border-amber-600/80 bg-amber-950/80 p-2 text-[11px] text-amber-200">
+            <div className="rounded-lg border border-amber-500/45 bg-amber-950/65 p-2 text-[11px] text-amber-200">
               {activeJob.warning ||
                 "CPU DEV MOCK OUTPUT: Generated without an NVIDIA CUDA GPU."}
             </div>
           )}
 
           {activeJob.error_message && (
-            <div className="rounded border border-red-800 bg-red-950/70 p-2 text-[11px] text-red-200">
+            <div className="rounded-lg border border-rose-500/45 bg-rose-950/70 p-2 text-[11px] text-rose-200">
               {activeJob.error_code}: {activeJob.error_message}
             </div>
           )}
@@ -227,28 +237,30 @@ export function ReconstructionPanel() {
               type="button"
               disabled={cancelMutation.isPending}
               onClick={() => cancelMutation.mutate(activeJob.id)}
-              className="w-full rounded border border-rose-700/70 bg-rose-950/50 py-1 text-[11px] text-rose-200 hover:bg-rose-900/50"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-rose-500/45 bg-rose-950/50 py-1 text-[11px] text-rose-200 transition-colors hover:bg-rose-900/50"
             >
+              <XCircle className="h-3.5 w-3.5" />
               Cancel Reconstruction Job
             </button>
           )}
 
           {activeJob.status === "succeeded" && assetsQuery.data && (
-            <div className="space-y-1.5 border-t border-slate-800 pt-2">
+            <div className="space-y-1.5 border-t border-white/10 pt-2">
               <div className="text-[11px] font-medium text-slate-200">
                 3DGS Output Artifacts ({assetsQuery.data.visibility})
               </div>
               {assetsQuery.data.assets.map((asset) => (
                 <div
                   key={asset.id}
-                  className="flex items-center justify-between gap-2 rounded border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-[11px]"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-slate-950/65 px-2.5 py-1.5 text-[11px]"
                 >
                   <a
                     href={asset.download_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex-1 text-sky-300 hover:underline"
+                    className="inline-flex flex-1 items-center gap-1.5 text-cyan-300 hover:text-cyan-200 hover:underline tabular-nums"
                   >
+                    <Download className="h-3 w-3 shrink-0" />
                     .{asset.artifact_type} (
                     {asset.gaussian_count
                       ? `${asset.gaussian_count.toLocaleString()} splats`
@@ -265,8 +277,9 @@ export function ReconstructionPanel() {
                           activeJob.is_mock
                         )
                       }
-                      className="rounded bg-sky-600 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-sky-500"
+                      className="btn-spatial-primary inline-flex items-center gap-1 px-2 py-0.5 text-[10px]"
                     >
+                      <Orbit className="h-3 w-3" />
                       Orbit Preview
                     </button>
                   ) : (
@@ -292,7 +305,7 @@ export function ReconstructionPanel() {
 
       {jobs.length > 0 && (
         <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-slate-400">
+          <div className="px-0.5 text-[11px] font-medium text-slate-400 tabular-nums">
             Recent Jobs ({jobs.length})
           </div>
           {jobs.map((j) => (
@@ -300,14 +313,12 @@ export function ReconstructionPanel() {
               key={j.id}
               type="button"
               onClick={() => setSelectedJobId(j.id)}
-              className={`flex w-full items-center justify-between rounded border p-2 text-left text-[11px] ${
-                j.id === activeJob?.id
-                  ? "border-sky-500 bg-slate-800/70"
-                  : "border-slate-800 bg-slate-950"
+              className={`glass-card spatial-card-hover flex w-full items-center justify-between rounded-xl p-2 text-left text-[11px] ${
+                j.id === activeJob?.id ? "!border-cyan-400/60 bg-cyan-950/35" : ""
               }`}
             >
-              <span className="truncate font-medium text-slate-200">{j.name}</span>
-              <span className="text-[10px] text-slate-400">
+              <span className="truncate font-medium text-slate-100">{j.name}</span>
+              <span className="text-[10px] text-slate-400 tabular-nums">
                 {j.status} · {j.progress_percent}%
               </span>
             </button>
